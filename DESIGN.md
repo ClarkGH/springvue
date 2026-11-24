@@ -8,5 +8,6 @@ Rules, guidelines, architecture, and implementation details for the TODO app liv
 | **[docs/java.md](docs/java.md)** | Java (Spring Boot) backend: Flyway, JPA, Security, delivery, ops |
 | **[docs/rust.md](docs/rust.md)** | Rust (Actix) backend: sqlx, handlers, auth, config, delivery |
 | **[docs/benchmarks.md](docs/benchmarks.md)** | Performance stipulations: comparing Rust vs Java (conditions, workload, tooling, reporting) |
+| **[docs/security-review.md](docs/security-review.md)** | Security review (2026-11-24): findings and fixes for Java, requirements for Rust |
 
 Start with [docs/design.md](docs/design.md) for shared concepts; use the backend-specific docs when working on Spring or Actix. See [docs/benchmarks.md](docs/benchmarks.md) for benchmarking Rust vs Java.

@@ -1,0 +1,235 @@
+# Security review
+
+A review of the whole springvue codebase (Java backend, Vue frontend, config, scripts) done on 2026-11-24, before the Rust backend is built. It covers security findings, code smells, and architecture changes for the Java side, then the same lens applied ahead of time to the Rust plan.
+
+springvue is a proof of concept that isn't hosted anywhere. Severities are rated as if it were deployed, because that's the habit worth practicing.
+
+## How this was checked
+
+- Read every Java, TypeScript, Vue, config, and script file.
+- Ran the built jar locally (dev profile, port 8089) and probed the API with curl: status codes, token contents, input limits, response headers, path traversal against the SPA handler, and login timing.
+- Checked the resolved library versions (`~/.m2`) against published advisories.
+
+The jar was built on 2026-01-27, the same day as the last Java source change; later commits only touched the frontend. Rebuild and rerun the probes after the fixes land.
+
+## Summary
+
+| ID | Finding | Severity | Confirmed by |
+|----|---------|----------|--------------|
+| S1 | Login timing reveals which usernames exist | High | Probe: ~6 ms unknown user vs. ~90 ms known user |
+| S2 | Known-vulnerable dependencies (Spring Security, Tomcat) | High | Versions in `~/.m2` vs. advisories |
+| S3 | Public default JWT secret and DB password used when env vars are missing | High | `application.yml` |
+| S4 | No rate limit on login; bcrypt makes it a cheap CPU drain | Medium | Code |
+| S5 | No input bounds: long titles 500, unbounded request bodies | Medium | Probe: 300-char title → 500; 5 MB body accepted and parsed |
+| S6 | Unbounded list and unlimited todos per user | Medium | Code |
+| S7 | Tokens: 24-hour life, no issuer or audience, still accepted after the user is deleted | Medium | Code, probe |
+| S8 | Unauthenticated requests get 403, not 401 | Medium (contract) | Probe |
+| S9 | Missing CSP, Referrer-Policy, Permissions-Policy | Low | Probe |
+| S10 | One database user for both migrations and runtime, with full schema rights | Low | README |
+| S11 | Spring's generated in-memory user and password logged at startup | Low | Startup log |
+| S12 | Frontend doesn't handle expired or rejected tokens | Low | Code |
+
+What's already right:
+
+- Every todo query is scoped to the logged-in user. No cross-user access was found.
+- SQL goes through JPA with bound parameters. No injection path was found.
+- CSRF protection is off, which is correct: the API uses bearer tokens in a header, never cookies.
+- The token lives only in Pinia memory, not `localStorage`, so it doesn't survive a page reload where an XSS payload could pick it up later.
+- Vue escapes all output. There's no `v-html`.
+- No CORS is configured, so cross-origin calls are refused by default (preflight probe → 403).
+- jjwt refuses secrets shorter than 32 bytes at startup (probe: `WeakKeyException`). The docs say length isn't enforced; it is.
+- Path traversal against the SPA handler is blocked (10 payloads, all 400).
+- Spring Security already sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
+
+## Java findings and fixes
+
+### S1. Login timing reveals which usernames exist (High)
+
+[AuthController.java:35-41](../backend/src/main/java/dev/springvue/web/AuthController.java#L35-L41) only runs bcrypt when the username exists. Probe: an unknown username answered in ~6 ms, a known username with a wrong password in ~90 ms. Anyone can list valid usernames, which makes guessing passwords much easier.
+
+**Fix:** always run bcrypt. When the user isn't found, check the password against a fixed dummy hash (made once at startup with the same cost) and return 401 either way.
+
+```java
+// Made once at startup, same cost as real hashes.
+private final String dummyHash;
+
+Optional<User> user = userRepository.findByUsername(username);
+String hash = user.map(User::getPasswordHash).orElse(dummyHash);
+boolean ok = passwordEncoder.matches(password, hash) && user.isPresent();
+```
+
+Note: CVE-2025-22234 broke the same protection inside Spring's own `DaoAuthenticationProvider` in 6.4.4. This app doesn't use that class, so the hand-written check above is what protects it. Add a test that times both cases.
+
+### S2. Known-vulnerable dependencies (High)
+
+Resolved versions: Spring Boot 3.4.1, Spring Security 6.4.2, Tomcat 10.1.34.
+
+- **CVE-2025-22228 (Spring Security < 6.4.4).** `BCryptPasswordEncoder.matches` returns true for any password over 72 characters whose first 72 characters match. This app uses exactly that method. ([advisory](https://spring.io/security/cve-2025-22228))
+- **CVE-2025-24813 (Tomcat ≤ 10.1.34).** Critical, but only reachable when the default servlet has writes enabled, which Spring Boot doesn't do by default. Low real risk here; still a reason to upgrade.
+- Spring Boot 3.4 is out of open-source support [VERIFY the end-of-support date on spring.io].
+
+**Fix:**
+
+1. Move to a supported Spring Boot line [VERIFY the current version with `./mvnw versions:display-parent-updates`]. Also update jjwt (0.12.5 → latest 0.12.x).
+2. Reject passwords over 72 bytes (UTF-8) with 400 before hashing, whatever the library does. Same rule on Rust, so the two behave the same.
+3. Add a dependency scanner that runs locally: OWASP `dependency-check-maven`, or `osv-scanner` over the whole repo (it covers Maven, pnpm, and Cargo in one tool) [VERIFY the osv-scanner install method].
+
+### S3. Public default secrets (High)
+
+[application.yml](../backend/src/main/resources/application.yml) falls back to a JWT secret and database password that are published on GitHub. If the app runs anywhere without `APP_JWT_SECRET` set, anyone can sign a token for any username and act as that user. Nothing warns that this is happening.
+
+**Fix:**
+
+- Remove the fallbacks from `application.yml`. Put the dev values in an `application-dev.yml` that's only loaded with the `dev` profile.
+- Bind `JwtProperties` with `@Validated` (`@NotBlank`, at least 32 bytes) so startup fails with a clear message when the secret is missing.
+- Outside the `dev` profile, refuse to start if the secret equals the published dev secret.
+- Document making a real secret: `openssl rand -base64 64`.
+
+### S4. No rate limit on login (Medium)
+
+Nothing limits login attempts, so passwords can be guessed without limit. Each attempt also costs ~80 ms of bcrypt CPU time, so a few clients hammering login can tie up every request thread.
+
+**Fix (decision needed, see the plan):**
+
+- **Recommended:** rate-limit at a reverse proxy (Caddy or nginx) in front of whichever backend is running. The two backends stay identical, and the benchmarks can run against the backends directly without a "benchmark mode" (see [benchmarks.md](benchmarks.md#stipulations)).
+- Alternative: in-app per-IP limits on `POST /api/auth/login` (Bucket4j in Java, a governor-based limiter in Rust [VERIFY the crate]). Both backends then need the same limits, and login benchmarks would need many client IPs or a raised limit.
+
+### S5. No input bounds (Medium)
+
+- A 300-character title returns **500** (probe). The database's `VARCHAR(255)` rejects it, and the stack trace is logged. The same applies to a PUT.
+- Request bodies have no size limit. A 5 MB JSON body was accepted, parsed, and sent to the database (probe).
+- Username and password have no length limits.
+
+**Fix:**
+
+- Java records with Bean Validation (`@NotBlank`, `@Size(max = 255)`) on the request DTOs and `@Valid` in the controllers. Add `spring-boot-starter-validation`.
+- Count title length in **code points**, not Java's `String.length()`. Postgres counts characters, and `String.length()` counts UTF-16 units, so 200 emoji count as 400 and would be wrongly rejected. Use `title.codePointCount(0, title.length())`. Rust must count the same way (`chars().count()`).
+- Cap request bodies at something like 16 KB with 413. Options: a small filter that checks `Content-Length`, or Jackson's `StreamReadConstraints` [VERIFY which Spring knob covers chunked bodies]. The reverse proxy from S4 can enforce it too.
+- Limit username to 255 characters and password to 72 bytes (S2).
+
+### S6. Unbounded list, unlimited todos (Medium)
+
+`GET /api/todos` returns every todo the user has, and a user can create as many as they like. One account can fill the disk and make the list endpoint slow and memory-hungry. [design.md](design.md#database) already asks for keyset pagination. It isn't built yet.
+
+**Fix:** cap todos per user (for example 1,000, with 409 or 422 past the cap). Add keyset pagination on `(created_at, id)` with a matching index. Pagination changes the API contract, so it needs a frontend change and a decision on whether it's in scope for the comparison (see the plan).
+
+### S7. Token lifetime and checks (Medium)
+
+[JwtService.java](../backend/src/main/java/dev/springvue/security/JwtService.java):
+
+- Tokens last 24 hours and can't be revoked. Changing a password doesn't end existing sessions (there's no password change yet, but the design should allow for it).
+- No `iss` or `aud` claims. A token signed with this secret for anything else would be accepted.
+- The algorithm is picked from the key length (HS512 today, confirmed by probe), not set in code. A different secret length silently changes it.
+- A token for a deleted user still passes the filter. `GET /api/todos` then returns `[]` with 200, and `POST` returns 400 instead of 401 ([TodoController.java:41](../backend/src/main/java/dev/springvue/web/TodoController.java#L41)).
+
+**Fix:**
+
+- Set the algorithm explicitly: `signWith(key, Jwts.SIG.HS512)`.
+- Add `iss` and `aud`, and require them when parsing (`requireIssuer`, `requireAudience`).
+- Shorten the lifetime to 15–60 minutes. The frontend already logs in again on reload, so nothing new is lost.
+- Resolve the user once in the auth filter, and reject the request with 401 when the user no longer exists (see the architecture section).
+- Optional later: a `token_version` column on `users`, put in the token and checked on each request, so a password change or "log out everywhere" can end old tokens.
+
+### S8. 403 instead of 401 (Medium, contract)
+
+The `/api/**` filter chain sets no authentication entry point, so Spring Security answers missing or bad tokens with **403** (probe). The API contract says **401**. The frontend can't tell "log in again" from "not allowed".
+
+**Fix:** in [SecurityConfig.java](../backend/src/main/java/dev/springvue/config/SecurityConfig.java), add
+`.exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))`.
+
+### S9. Missing browser security headers (Low)
+
+There's no Content-Security-Policy, Referrer-Policy, or Permissions-Policy. A CSP is the main backstop if an XSS bug ever gets in.
+
+**Fix:** set them in `SecurityConfig` for the SPA chain. A starting CSP: `default-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` [VERIFY that Vite's build output needs no inline scripts]. Switch the iframe in [UnfunnyView.vue](../frontend/src/views/UnfunnyView.vue) to `youtube-nocookie.com` and add `referrerpolicy="strict-origin-when-cross-origin"`. HSTS only matters once TLS exists; note that TLS belongs at the reverse proxy.
+
+### S10. One all-powerful database user (Low)
+
+The README grants the app user `ALL` on the database and schema, because Flyway needs it. If the app is ever compromised, the attacker can drop tables.
+
+**Fix:** two roles. A migration role owns the schema and runs Flyway (`spring.flyway.user`). The runtime role gets only `SELECT, INSERT, UPDATE, DELETE` on the tables and `USAGE` on the sequences. Rust uses the same runtime role.
+
+### S11. Generated in-memory user logged at startup (Low)
+
+Because there's no `UserDetailsService` bean, Spring Boot creates an in-memory user and prints its password to the log ("Using generated security password"). No login form or HTTP Basic is turned on, so it can't be used, but a password in the logs is a bad habit, and it confuses anyone reading them.
+
+**Fix:** exclude `UserDetailsServiceAutoConfiguration`, or provide a `UserDetailsService` backed by `UserRepository`.
+
+### S12. Frontend token handling (Low)
+
+- [client.ts](../frontend/src/api/client.ts) throws the raw response body as the error message, so users see JSON or `HTTP 403`. On 401 it should clear the token and go to `/login`.
+- The inputs have no `maxlength`. Add `maxlength="255"` to the title inputs so the UI matches the server rule (the server still enforces it).
+- Run `pnpm audit` alongside the other scanners.
+
+## Code smells
+
+- **Ownership checks are copied three times** (`findById(...).filter(userId)` in get, update, and delete). One missed copy is a cross-user data leak. Use repository methods that can't skip the check: `findByIdAndUserId`, `deleteByIdAndUserId` (see below).
+- **"User not found" means different things in different handlers:** list → `[]` with 200, create → 400, the rest → 401.
+- **The auth filter swallows every exception** ([JwtAuthFilter.java:36](../backend/src/main/java/dev/springvue/security/JwtAuthFilter.java#L36)) and logs nothing. Bad tokens leave no trace. Log at debug level (never the token itself) and count failures.
+- **The auth scheme check is case-sensitive** (`"Bearer "`). RFC 7235 says it's case-insensitive. Harmless, but Rust should match whatever Java does.
+- **Error bodies are inconsistent.** Controller errors have empty bodies; Spring errors have JSON with `timestamp` and `path`. Use one shape everywhere: Spring's built-in RFC 9457 `ProblemDetail` (`spring.mvc.problemdetails.enabled=true`) with a `@RestControllerAdvice`. Rust returns the same shape.
+- **A blank title in PUT is ignored silently** and returns 200. Return 400, like POST.
+- **Lost updates.** Update reads, changes, then saves, with no `@Version`, so two edits at once can overwrite each other. Add `@Version` (needs a migration) or update in a single SQL statement.
+- **`spring.jpa.open-in-view` is on** (warning at startup). Turn it off.
+- **The explicit Hibernate dialect** is deprecated (warning at startup). Remove it.
+- **The SPA fallback returns `index.html` without checking it exists,** so a jar built without the frontend answers unknown paths with 500 (probe).
+- **DTOs are hand-written classes.** On Java 17, records do the same in a few lines.
+- **There are no tests.** `spring-boot-starter-test` is in the pom, but `src/test` doesn't exist.
+
+## Architecture changes for Java
+
+These fix whole groups of findings, not just one each.
+
+1. **Resolve the user once, in the auth filter.** The filter checks the token, looks up the user, and stores an `AuthUser(id, username)` principal, or answers 401. Controllers take `@AuthenticationPrincipal AuthUser`. This fixes the deleted-user bug and the inconsistent "user not found" answers. It keeps one user lookup per request, so the benchmark fairness rule ("two queries per request") still holds.
+2. **A service layer with ownership built into the queries.** `TodoService` takes the user id on every method and only calls `findByIdAndUserId`, `findByUserId...`, `deleteByIdAndUserId`. Controllers never see an unscoped query, so a cross-user leak can't happen by forgetting a check.
+3. **Validate at the edge.** Records plus Bean Validation, plus one `@RestControllerAdvice` that turns validation errors, bad JSON, and type errors into `ProblemDetail` 400s, and anything unexpected into a 500 that's logged but says nothing in the body.
+4. **Fail-fast configuration.** `@Validated` `@ConfigurationProperties` for the JWT and database settings. Secrets come only from the environment outside `dev`.
+5. **One shared security test matrix.** These cases become both Java integration tests and the cross-backend parity script: no token, bad signature, `alg: none`, expired token, wrong issuer, deleted user, another user's todo, oversized body, 256-character title, 73-byte password, non-breaking-space title, non-numeric and overflowing ids. Java tests can use Testcontainers for Postgres [VERIFY the version that works with the chosen Spring Boot].
+
+## Rust: what to build in from the start
+
+The Rust backend is a hello-world stub, so there's nothing to fix yet. Every Java finding above becomes a requirement here, plus some problems that are specific to Rust and Actix.
+
+### Problems specific to Rust and Actix
+
+- **bcrypt blocks the async runtime.** A bcrypt check takes ~80 ms of CPU. Called directly in an async handler, it stalls that Actix worker and every request queued on it. Run it with `web::block` (or `tokio::task::spawn_blocking`). This also matters for the benchmarks: without it, Rust login numbers would measure a mistake, not the language.
+- **The 72-byte bcrypt limit.** Check what the `bcrypt` crate does with longer passwords [VERIFY: truncate or error, for both `hash` and `verify`]. Either way, reject over 72 bytes with 400 before calling it, same as Java.
+- **jsonwebtoken checks.** Build `Validation` with `HS512` only (or whatever both sides agree on), require `exp`, `sub`, `iss`, and `aud`, and set `leeway` to match jjwt's clock-skew allowance (jjwt's default is 0; jsonwebtoken's is 60 s [VERIFY]). Never decode without checking the signature.
+- **Body size and JSON errors.** Set `web::JsonConfig::default().limit(16 * 1024)` (the default is about 2 MB [VERIFY]) with an `error_handler` that returns the same `ProblemDetail` 400 as Java.
+- **Path parameter errors.** A non-numeric or overflowing `{id}` fails Actix's `Path<i64>` extractor. Make sure it returns the same status as Java (400) [VERIFY Actix's default; it may be 404].
+- **Unicode trimming differs.** Java's `trim()` removes only characters up to U+0020. `isBlank()` uses `Character.isWhitespace`, which doesn't treat a non-breaking space as whitespace. Rust's `str::trim()` removes all Unicode whitespace, so a title of just U+00A0 is blank in Rust but not in Java. Pick one rule, write it down, and add it to the parity tests.
+- **Count characters, not bytes.** `title.len()` is bytes. Use `title.chars().count()` to match Postgres and the Java code-point fix.
+- **No panics in handlers.** Ban `unwrap()` and `expect()` outside startup (`#![deny(clippy::unwrap_used)]` with exceptions in `main`). Every error goes through `AppError`.
+- **`AppError` must not leak details.** `impl ResponseError` turns sqlx and jsonwebtoken errors into generic bodies and logs the details server-side. Never echo the underlying error text.
+- **Security headers aren't automatic.** Actix adds none of Spring Security's default headers. Add `middleware::DefaultHeaders` with the same set as Java, both for safety and so both servers send the same response bytes during benchmarks.
+- **Don't add permissive CORS.** Dev goes through the Vite proxy, so no CORS is needed. Never use `Cors::permissive()`.
+- **Logging.** If `tracing-actix-web` is added, make sure it never records the `Authorization` header or request bodies [VERIFY its defaults].
+- **Pool timeouts.** sqlx's `acquire_timeout` defaults to 30 s [VERIFY]. Set it short (and match Hikari's `connectionTimeout`) so overload fails fast in both, instead of piling up.
+
+### Make the safe way the only way
+
+- The `AuthUser` extractor checks the token, looks up the user (401 if missing), and yields a `UserId` newtype.
+- Every todo query function requires a `UserId` argument and puts `AND user_id = $2` in its SQL. No function can load a todo by id alone, so the compiler rules out cross-user access.
+- Bound parameters only (`query_as(...).bind(...)`). Never build SQL with `format!`.
+- Config comes from env vars, has no default secret, refuses the published dev secret outside dev, and requires at least 32 bytes.
+- Dev seed user only when `RUST_ENV=dev`, with a loud log line.
+- `cargo audit` or `cargo deny` alongside the other scanners. `Cargo.lock` is already committed, which is right for a binary.
+
+## Effect on the benchmarks
+
+Several fixes change exactly what gets measured. They should land in Java before the baseline runs, or the baseline gets thrown away:
+
+- S1 makes failed logins as slow as successful ones.
+- S5 adds validation and a body limit to every write.
+- S7 and the auth-filter change move the user lookup and add claim checks.
+- S8 and the error-shape change alter response sizes.
+- S9 adds response headers.
+
+Rate limiting (S4) should stay out of both backends, at the reverse proxy, so benchmarks hit the backends directly.
+
+## Sources
+
+- [CVE-2025-22228: BCryptPasswordEncoder does not enforce maximum password length](https://spring.io/security/cve-2025-22228)
+- [CVE-2025-22234: the 22228 fix broke DaoAuthenticationProvider's timing protection](https://spring.io/security/cve-2025-22234/)
+- [CVE-2025-24813 and Spring Boot's default servlet (Broadcom)](https://knowledge.broadcom.com/external/article?articleNumber=391592)
+- [Spring Boot release notes for CVE-2025-22235](https://spring.io/blog/2025/04/24/spring-boot-CVE-2025-22235)
