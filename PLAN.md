@@ -11,7 +11,7 @@ This is slow-rolling, piecemeal work. Each phase ends with a check: something yo
 ## Where we are
 
 - [x] Security review (2026-11-24): [docs/security-review.md](docs/security-review.md)
-- [ ] Phase 0: decisions
+- [x] Phase 0: decisions (2026-12-05)
 - [ ] Phase 1: Java security fixes
 - [ ] Phase 2: benchmark setup + Java baseline
 - [ ] Phase 3: Rust skeleton
@@ -33,18 +33,20 @@ Both backends do the same work, per [docs/benchmarks.md](docs/benchmarks.md). Th
 - **Same pool size and acquire timeout,** set explicitly and recorded.
 - **Same validation:** title 1–255 characters counted in code points, password at most 72 bytes, the same trimming rule, the same body size limit.
 - **Same response shape:** `ProblemDetail` error bodies, the same security headers, POST returns 201.
-- **No rate limiting inside either backend.** It lives at a reverse proxy (if Phase 0 agrees), and benchmarks hit the backends directly.
+- **No rate limiting inside either backend.** It lives at a reverse proxy, and benchmarks hit the backends directly.
 
 ## Phase 0: decisions
 
-- [ ] **Load tool.** Recommended: **k6** (scenarios in JavaScript, mixed workloads, fixed concurrency levels, JSON summaries). Lighter alternative: oha. Nothing is installed yet.
-- [ ] **Database.** Either Rust reuses Flyway's schema in the `springvue` database and skips sqlx migrations (one backend runs at a time), or Rust gets its own `springvue_rust` database with sqlx migrations. If both run migrations against one database, they collide.
-- [ ] **Rate limiting (S4).** Recommended: a reverse proxy (Caddy or nginx) in front of whichever backend is running, so neither backend needs a benchmark mode. Alternative: matching in-app limiters in both.
-- [ ] **Pagination (S6).** Build keyset pagination now (changes the API and frontend, and what list benchmarks measure), or cap todos per user now and paginate after the comparison.
-- [ ] **Trimming rule.** Java's `trim()` and Rust's `trim()` disagree on Unicode whitespace (a non-breaking space, for example). Pick one rule for both.
-- [ ] **Token lifetime (S7).** Suggested: 30 minutes, no refresh tokens (the frontend already logs in again on reload).
-- [ ] **Who writes the Rust.** Clark writes it and Claude reviews, Clark writes the signatures and Claude fills in the bodies, or Claude writes it and Clark reviews.
-- [ ] **SPA serving.** Should Rust also serve the built Vue app (`actix-files`) like Spring does? Not needed for the benchmarks, which only cover the API.
+Decided 2026-12-05.
+
+- [x] **Load tool: k6.** Scenarios in JavaScript, mixed workloads, fixed concurrency levels, JSON summaries. Installed in Phase 2.
+- [x] **Database: share Flyway's schema.** Rust uses the `springvue` database and runs no migrations, so both backends hit exactly the same schema. Java (Flyway) owns the schema and must have run once before Rust starts. Only one backend runs at a time.
+- [x] **Rate limiting (S4): reverse proxy.** Caddy or nginx in front of whichever backend is running. Neither backend has a limiter or a benchmark mode, and benchmarks hit the backends directly.
+- [x] **Pagination (S6): cap now, paginate later.** 1,000 todos per user, 409 past the cap, in both backends. Keyset pagination waits until after the comparison, so the API and frontend stay stable while benchmarks run.
+- [x] **Trimming rule: Unicode whitespace.** Both backends trim Unicode `White_Space` characters, so a title of only non-breaking spaces is blank (400). Rust: `str::trim()`. Java: a small helper, since `trim()`, `strip()` and `isBlank()` all miss U+00A0 [VERIFY `\p{IsWhite_Space}` in `java.util.regex`].
+- [x] **Token lifetime (S7): 30 minutes, no refresh tokens.** The frontend already logs in again on reload.
+- [x] **Who writes the Rust: Clark writes the seams, Claude fills in the bodies.** Clark writes signatures, types and module layout, the same split as Smackhem.
+- [x] **SPA serving: no.** Rust serves the API only. Dev uses the Vite proxy pointed at 8081.
 
 **Check:** every box above has an answer written next to it.
 
@@ -55,15 +57,16 @@ From [docs/security-review.md](docs/security-review.md). Do them in this order, 
 1. **Upgrade (S2).** Supported Spring Boot line, latest jjwt 0.12.x. Add a dependency scanner (OWASP dependency-check or osv-scanner). Rerun the probes.
 2. **Secrets (S3).** No fallback secrets in `application.yml`; dev values only in `application-dev.yml`; `@Validated` config; refuse the published dev secret outside dev.
 3. **401, not 403 (S8).** `HttpStatusEntryPoint(UNAUTHORIZED)` on the API chain.
-4. **Auth filter resolves the user (S7).** `AuthUser` principal; 401 if the user is gone; explicit HS512; `iss`/`aud`; shorter lifetime; log rejected tokens at debug level without the token itself.
+4. **Auth filter resolves the user (S7).** `AuthUser` principal; 401 if the user is gone; explicit HS512; `iss`/`aud`; 30-minute lifetime; log rejected tokens at debug level without the token itself.
 5. **Login timing and length (S1, S2).** Dummy-hash check; passwords over 72 bytes → 400.
 6. **Validation and errors (S5).** Records with Bean Validation, code-point title length, body size limit, `ProblemDetail` via `@RestControllerAdvice`, blank PUT title → 400.
 7. **Service layer.** `TodoService` with `findByIdAndUserId` and `deleteByIdAndUserId`; controllers never see an unscoped query.
-8. **Todo cap or pagination (S6),** per Phase 0.
+8. **Todo cap (S6).** 1,000 per user, 409 past the cap.
 9. **Headers (S9).** CSP, Referrer-Policy, Permissions-Policy; `youtube-nocookie.com` iframe.
 10. **Cleanup (S11, smells).** Exclude the generated in-memory user, turn off `open-in-view`, remove the dialect setting, check that `index.html` exists in the SPA fallback.
 11. **Frontend (S12).** On 401, clear the token and go to `/login`; `maxlength` on title inputs; `pnpm audit`.
 12. **Database roles (S10).** A migration role and a runtime role (README update).
+13. **Reverse proxy (S4).** A login rate limit in front of the backend, kept out of both apps. nginx has `limit_req` built in; Caddy needs a third-party plugin for it [VERIFY], so nginx is the likely pick.
 
 **Check:** the security test matrix in the review passes against Java (no token, bad signature, `alg: none`, expired token, wrong issuer, deleted user, another user's todo, oversized body, 256-character title, 73-byte password, non-breaking-space title, bad ids). Login timing for unknown and known users is within noise. The scanners report nothing high or critical.
 
@@ -110,7 +113,7 @@ Everything lives in `scripts/bench/` and runs from one command.
 - Every todo query function takes a `UserId` and has `AND user_id = $2` in its SQL. No query loads a todo by id alone.
 - Bound parameters only. Never build SQL with `format!`.
 - Runtime `query_as` to start with, so builds don't need a live database.
-- Migrations or none, per Phase 0.
+- No migrations. Flyway's schema is the only one; Rust checks for the tables at startup and exits with a clear message if Java hasn't run yet.
 - Dev seed user `user` / `password` at bcrypt cost 10, only when `RUST_ENV=dev`, with a log line saying so.
 
 **Check:** startup connects; the seed user exists only in dev; a `grep` for `format!` near `query` finds nothing.
@@ -126,7 +129,7 @@ Everything lives in `scripts/bench/` and runs from one command.
 
 ## Phase 6: Rust todos CRUD
 
-All five endpoints from [docs/rust.md](docs/rust.md#handlers), following the fairness rules: code-point title length, the agreed trimming rule, blank PUT title → 400, the todo cap or pagination per Phase 0, and the same status for a bad `{id}` as Java [VERIFY Actix's default for a failed `Path<i64>`].
+All five endpoints from [docs/rust.md](docs/rust.md#handlers), following the fairness rules: code-point title length, Unicode-whitespace trimming, blank PUT title → 400, the 1,000-todo cap (409), and the same status for a bad `{id}` as Java [VERIFY Actix's default for a failed `Path<i64>`].
 
 **Check:** the Vue app works against Rust through the Vite proxy (`pnpm dev`, proxy target switched to 8081): log in, list, add, edit, toggle, delete, and an expired token sends you back to login.
 
@@ -185,7 +188,7 @@ This phase deliberately breaks the "one user lookup per request" fairness rule, 
 
 ## Doc fixes noticed along the way
 
-- [docs/rust.md](docs/rust.md): `#[serde(rename = "camelCase")]` should be `rename_all`; HS256 should be HS512 (or whatever Phase 0 settles).
+- [docs/rust.md](docs/rust.md): `#[serde(rename = "camelCase")]` should be `rename_all`; HS256 should be HS512.
 - [docs/java.md](docs/java.md): says secret length isn't enforced, but jjwt refuses secrets under 32 bytes.
 - [docs/design.md](docs/design.md): say that `POST /api/todos` returns 201, and that errors use `ProblemDetail`.
 - README: the two database roles (Phase 1, step 12).
