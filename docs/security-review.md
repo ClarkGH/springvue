@@ -72,7 +72,7 @@ Resolved versions: Spring Boot 3.4.1, Spring Security 6.4.2, Tomcat 10.1.34.
 
 1. Move to a supported Spring Boot line [VERIFY the current version with `./mvnw versions:display-parent-updates`]. Also update jjwt (0.12.5 → latest 0.12.x).
 2. Reject passwords over 72 bytes (UTF-8) with 400 before hashing, whatever the library does. Same rule on Rust, so the two behave the same.
-3. Add a dependency scanner that runs locally: OWASP `dependency-check-maven`, or `osv-scanner` over the whole repo (it covers Maven, pnpm, and Cargo in one tool) [VERIFY the osv-scanner install method].
+3. Add a dependency scanner that runs locally. Done with `osv-scanner`; see [Dependency scan](#dependency-scan).
 
 ### S3. Public default secrets (High)
 
@@ -226,6 +226,35 @@ Several fixes change exactly what gets measured. They should land in Java before
 - S9 adds response headers.
 
 Rate limiting (S4) should stay out of both backends, at the reverse proxy, so benchmarks hit the backends directly.
+
+## Dependency scan
+
+A scan of every dependency in the repo for published security advisories, run on 2026-12-05 after the Spring Boot 4.2 upgrade (S2). The Java backend is clean. The frontend and Rust findings are in build tooling or in code the app doesn't use, and all of them have a known fix.
+
+### How to rerun it
+
+From the repo root, with Docker. The scanner version is pinned so results only change when the dependencies do.
+
+```bash
+docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.7.1 scan source -r /src
+```
+
+The scanner reads `frontend/pnpm-lock.yaml` and `rust-backend/Cargo.lock` fully, but only the direct dependencies in `backend/pom.xml`, since Maven has no lockfile. The Java side was checked separately: every library on the resolved runtime classpath (`./mvnw dependency:list -DincludeScope=runtime`, 89 libraries) was looked up in the same database ([OSV](https://osv.dev)). It sends package names and versions to osv.dev, never code.
+
+### Results
+
+| Area | Found | What it means | Fix |
+|------|-------|---------------|-----|
+| Java backend | 0 of 89 runtime libraries | Spring Security 7.2.0 and Tomcat 11.0.27 include the S2 fixes. | None needed. |
+| Frontend, shipped to the browser | 1 (`@vue/server-renderer` XSS) | Only affects server-side rendering, which this app doesn't do. The package comes with `vue` but isn't in the browser bundle. | `pnpm update` (Vue 3.5.47). |
+| Frontend, build and dev tools | 48 advisories in 18 packages (Vite, ESLint, PostCSS, Rollup and their dependencies) | They run on the developer's machine over the project's own files. The Vite dev-server file-read bugs only matter if the dev server is exposed to the network (it binds to localhost by default). Several (cross-spawn, launch-editor) are Windows-only. | `pnpm update` (Vite 7.3.8). A test run of the update cleared every finding. |
+| Rust, from `sqlx-cli` | 24 of the 59 advisories (openssl, rsa, libsqlite3-sys, and others) | `sqlx-cli` is a command-line tool listed as a library by mistake. | Removed in Phase 3 of the plan. |
+| Rust, from older locked versions | actix-http request smuggling, decompression limits, bytes, time, tokio, url | The lockfile predates the fixes. | `cargo update` (actix-web 4.21, actix-http 3.22). |
+| Rust, from actix-web defaults | cookie, h2, and 13 zstd advisories | The app uses no cookies, HTTP/2 or compression. | `actix-web` with `default-features = false, features = ["macros"]`. |
+
+### Scanner false positives
+
+`Cargo.lock` lists every optional dependency a crate *could* use, not only the ones that get built. After removing `sqlx-cli`, the scanner still flags `rsa` (sqlx's MySQL driver) and `libsqlite3-sys` (its SQLite driver), but `cargo tree -i rsa` shows neither is compiled. Use `cargo tree -i <crate>` to check before acting on a Rust finding.
 
 ## Sources
 
