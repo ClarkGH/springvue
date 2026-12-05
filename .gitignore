@@ -67,3 +67,6 @@ backend/src/main/resources/static
 rust-backend/target/
 rust-backend/**/*.rs.bk
 *.pdb
+
+# Private working plan and decision log
+/PLAN.md
