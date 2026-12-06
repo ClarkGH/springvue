@@ -68,5 +68,8 @@ rust-backend/target/
 rust-backend/**/*.rs.bk
 *.pdb
 
+# Benchmark runs: machine-specific, so reviewers make their own with scripts/bench/run.sh
+/scripts/bench/results/
+
 # Private working plan and decision log
 /PLAN.md
