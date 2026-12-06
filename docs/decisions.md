@@ -1,0 +1,140 @@
+# Decisions and trade-offs
+
+Every fix and design choice has a cost. This page lists the choices made while hardening the Java backend and planning the Rust one: what was picked, why, and what it costs. The findings they answer (S1–S12) are in the [security review](security-review.md).
+
+## Project decisions
+
+Made 2026-12-05, before any fixes. These shape both backends.
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **k6** for load testing (not oha) | Scenarios in JavaScript, mixed workloads, JSON summaries. | Heavier tool to install and learn. |
+| **Rust reuses Flyway's schema**; no sqlx migrations | Both backends hit exactly the same tables and indexes, so the comparison is fair. | Rust can't start on a fresh database until Java has run once. Only one backend runs at a time. |
+| **Login rate limit at a reverse proxy** (S4), not in either app | Both backends stay identical, and benchmarks hit them directly without a "benchmark mode". | Running a backend without the proxy means no rate limit at all. |
+| **Cap todos at 1,000 per user** (S6), paginate later | Keeps the API and frontend stable while the benchmarks run. | The list endpoint still returns up to 1,000 rows at once. |
+| **Trim Unicode whitespace** in titles | A title of only non-breaking spaces looks blank to a user, so it should count as blank. | Java needs a helper: `trim()`, `strip()` and `isBlank()` all miss U+00A0. |
+| **30-minute tokens, no refresh tokens** (S7) | Short window for a stolen token. The frontend already logs in again on reload. | A user is logged out after 30 minutes, even mid-session. |
+| **Rust serves the API only** | Benchmarks only cover the API. | Rust can't run the full app on its own; it needs the Vite dev server in front. |
+
+## Java fixes
+
+### Upgrade (S2)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **Spring Boot 4.2**, not the latest 3.5 | 3.5's free support ended 2026-06-30. 4.2 is supported through 2027. | A major-version jump: renamed starters, and Flyway needs `spring-boot-starter-flyway` or migrations silently stop running. |
+| **jjwt 0.12.7**, not 0.13.0 | Latest of the line the code was written for; no API changes. | One more upgrade to do later. |
+| **Testcontainers** for tests, not the local database | Each run gets a fresh Postgres, so leftover dev data can't change results. | Tests need Docker running, and each test context takes a few seconds to start. |
+| **osv-scanner, pinned version, run through Docker** | One tool covers Maven, pnpm and Cargo. A pinned version means results only change when the dependencies do. | Maven has no lockfile, so the scanner only sees `pom.xml`'s direct dependencies. The full Java list is checked separately (see [Dependency scan](security-review.md#dependency-scan)). |
+
+### Secrets (S3)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **No default secrets**; dev values only in `application-dev.yml` | A server that forgets to set a secret fails at startup instead of running with a public one. | A fresh clone run without the `dev` profile won't start until secrets are set. |
+| **Refuse the published secrets outside dev** | The dev secret and the example-file secret are on GitHub, so anyone could sign tokens with them. | Only catches those two exact strings. A weak secret of your own still passes if it's long enough. |
+| **No startup check on the DB password** | Not part of the planned fix. | A missing password shows up as a Postgres login error, not a clear startup message. |
+
+### 401, not 403 (S8)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **`HttpStatusEntryPoint(UNAUTHORIZED)`** | One line; the frontend can tell "log in again" (401) from "not allowed" (403). | No `WWW-Authenticate: Bearer` header, which the HTTP spec expects on a 401. Rust must match. (The body became a ProblemDetail in the validation step.) |
+
+### Tokens and the auth filter (S7)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **HS512, so secrets must be at least 64 bytes** (up from 32) | HS512 needs a 64-byte key. Before this, the algorithm was picked from the key length, so a 47-byte secret quietly gave HS384. | Secrets must be longer. `openssl rand -base64 64` gives 88 bytes. |
+| **Check the algorithm after verifying** | jjwt verifies with whatever HMAC algorithm the token's header names, and a 64-byte key works for all three. | A few lines of code jjwt doesn't do for you. |
+| **Fixed issuer and audience** (`springvue`, `springvue-api`) | A token signed with the same secret for anything else is refused. | They're constants, so changing them is a code change in both backends. |
+| **Look up the user on every request** | A deleted user's token stops working right away (401), instead of lasting until it expires. | One database query per request. The same in both backends, per the fairness rules. |
+| **No clock-skew allowance** (jjwt's default, 0) | Tokens expire exactly when they say. | With several servers, a drifting clock could reject a fresh token. springvue runs one server. |
+| **Log rejected tokens at debug level, by exception type only** | A token is a working credential until it expires, so it never goes in a log. | Less detail when debugging a rejection. |
+| **Catch only token errors in the filter** | A database outage now returns 500, instead of hiding as a 401 "log in again". | None. |
+| **Filter built in `SecurityConfig`**, not a `@Component` | Spring Boot registers every `Filter` component on all paths, which would mean extra user lookups outside `/api`. | The filter isn't picked up automatically; `SecurityConfig` has to wire it. |
+
+### Login timing and password length (S1, S2)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **Check a dummy hash when the user doesn't exist** | Unknown and known usernames now take the same time (about 64 ms each, down from a 4 ms vs. 62 ms gap), so timing no longer reveals which usernames are real. | Every failed login costs a full bcrypt check, so a flood of bad logins uses as much CPU as real ones. The reverse proxy's rate limit is what stops that. |
+| **Make the dummy hash at startup with the app's own encoder** | Its cost always matches real hashes, even if the bcrypt cost changes later. | One extra bcrypt run at startup. |
+| **Refuse passwords over 72 bytes (400)**, rather than pre-hashing them | bcrypt ignores everything after 72 bytes, so two long passwords with the same start would both work. Refusing is simple and easy to match in Rust. | No passphrases longer than 72 bytes. Pre-hashing (SHA-256, then bcrypt) would allow them, but changes the hash format in both backends. |
+| **Count the limit in bytes, not characters** | bcrypt's limit is in bytes. | Non-English passwords hit the limit sooner: 72 ASCII characters, but only 24 Chinese characters. |
+| **bcrypt cost 10, set explicitly** | The same as Spring's default, so existing hashes still work, and Rust can match a number written down. | About 60 ms per login on the dev machine. Raising it later means rehashing each password the next time its user logs in. |
+| **Timing test allows a 2× difference** | Catches the real leak (it was about 15×) without failing on a busy machine. | Won't catch a small timing difference. |
+
+### Validation and error bodies (S5)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **Records with Bean Validation** for every request body | Rules sit on the fields they check, and a bad request never reaches a controller. | Validation errors all say "Invalid request content.", without naming the field. Rust has to send the same text. |
+| **Count title length in code points** (1–255 after trimming) | Postgres's `VARCHAR(255)` counts characters, not Java's UTF-16 units, so 255 emoji fit instead of 127. | Some emoji are several code points (a family emoji is 7), so they use up more of the 255. |
+| **Unicode trimming before the length check**, and the trimmed title is what's stored | A title that's only spaces of any kind is blank (400), and stray spaces never reach the database. | A title can't start or end with a deliberate non-breaking space. |
+| **Blank title on PUT is a 400**, no longer silently ignored | The same rule as POST, so a client learns the edit didn't happen. | A client that cleared the title expecting "no change" now gets an error. |
+| **A 16 KB body limit in a small filter**, returning 413 | Jackson's own length limit answers 400, and Tomcat's limits only cover form posts. A filter gives the right status for both normal and chunked bodies. | About 100 lines of our own code. Chunked bodies (no `Content-Length`) are read into memory, up to 16 KB, before parsing. |
+| **The size limit runs before the token check** | Oversized bodies are refused before any database lookup or parsing. | An unauthenticated oversized request gets 413, not 401. |
+| **Error bodies use Spring's default ProblemDetail shape** (`status`, `title`, and `detail` when there is one) | One shape for every error, including the 401 and 413 that Spring Security and the filter send before Spring MVC runs. | No `type` or `instance` (request path) in the body. Rust must send exactly these keys. |
+| **Generic 500 for unexpected errors** | Exception messages can contain internal details, so they go to the log only. | The client learns nothing about what failed. |
+| **Another user's todo is a 404**, the same as a missing one | Nobody can tell which todo ids exist. | None. |
+
+### Service layer and scoped queries
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **`TodoRepository` is a bare Spring Data `Repository`**, not a `JpaRepository` | `JpaRepository` brings `findById`, `deleteById` and `findAll`, which ignore the owner. Without them, an unscoped query can't be written by accident. A test fails if one is added. | Every query the app needs has to be declared by hand. |
+| **Every todo query takes the user id**, and the SQL filters on it | Ownership is part of the query, not a check after loading, so forgetting the check isn't possible. | None. |
+| **Delete is one SQL statement** (`DELETE … WHERE id = ? AND user_id = ?`) | Spring's derived `deleteBy…` would load the row first, adding a query. | Hand-written JPQL. |
+| **Update loads the todo, then saves it** (two queries) | Partial updates (title or completed or both) are simplest this way, and JPA can't return the updated row from one statement. | Two queries per update, so Rust must do the same to keep the comparison fair. Two edits at the same moment can still overwrite each other (no `@Version` yet). |
+| **`TodoService` owns the logic** (scoping, trimming, transactions); controllers only translate HTTP | One place to read the rules, and the controllers can't reach the repository. | One more class between the controller and the database. |
+| **A missing todo is a `TodoNotFoundException`**, mapped to 404 in the error handler | The service doesn't need to know about HTTP. | The handler needs an explicit mapping, or the catch-all would turn it into a 500. |
+
+### Todo cap (S6)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **1,000 todos per user; the next create gets 409** with "You can have at most 1000 todos." | Stops one account filling the disk or making its list slow to load. 409 (conflict with the current state) fits better than 422, since the request itself is valid. | A heavy user hits a hard wall until they delete something. |
+| **Count, then insert** | Simple, and the count uses the existing `user_id` index. | One more query per create (three in all: user lookup, count, insert); Rust must match. Two creates at the same moment can both pass at 999, ending at 1,001. Preventing that would mean locking the user's row on every create, which isn't worth it for a limit like this. |
+
+### Browser headers (S9)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **CSP `default-src 'self'`, with only the YouTube embed allowed as a frame** | Vite's build has no inline scripts or styles, so a strict policy costs nothing. It's the main backstop if an XSS bug gets in. | Any new third-party script, font or image needs a CSP change first, or the browser blocks it. |
+| **Headers on pages only, not `/api`** | Rust serves no pages, so API responses stay identical in both backends. | JSON responses don't carry a CSP. Browsers don't render JSON as a page, so the gap is small. |
+| **Permissions-Policy turns off only unused features** | The YouTube iframe needs autoplay, fullscreen and others. | Weaker than denying everything. |
+
+### Cleanup (S11, code smells)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **Exclude Boot's in-memory user** | Logins go through `LoginService`; the generated user was unusable, and its password was printed to the log. | If form login or HTTP Basic is ever turned on, it needs its own `UserDetailsService`. |
+| **`open-in-view` off** | Database work stays inside `TodoService`'s transactions instead of an open session for the whole request. | Mapping a lazy field after the service returns would fail. Today's entities have none. |
+| **SPA paths get 404 when the frontend isn't built** | A jar without the frontend used to answer every page path with 500. | None. |
+
+### Frontend (S12)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **A 401 on a request that sent a token logs you out and goes to `/login?expired=1`** | Tokens last 30 minutes; without this, the page just shows errors. A 401 on login itself isn't an expired session, so it stays on the page. | Any unsaved edit is lost when the redirect happens. |
+| **Errors show the ProblemDetail `detail` or `title`** | Users saw raw JSON before. | Messages are generic ("Invalid request content."). |
+| **`maxlength="255"` on title inputs** | The UI matches the server rule. | The browser counts UTF-16 units, so emoji count double. That's stricter than the server, never looser. |
+| **`pnpm update` within existing ranges** | Cleared all 49 frontend scan findings with no major-version jumps. | `package.json` minimums rose too, so older installs can't satisfy them. |
+
+### Database roles (S10)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **`springvue_owner` owns the schema and runs Flyway; `springvue_app` only reads and writes rows** | A compromised app can't drop or alter tables. | Two passwords to manage, and new setups need a superuser to run `roles.sql`. |
+| **Tests run the real `roles.sql`** | Proves the script and the app's permissions together; the container's superuser would hide gaps. | Tests set connection properties by hand instead of using `@ServiceConnection`. |
+| **Default privileges grant on every new table** | New migrations need no grant lines. | The runtime role can also write to `flyway_schema_history`. |
+
+### Reverse proxy (S4)
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **nginx, pinned, in Docker** | `limit_req` is built in; no install needed. | Docker is now needed to try the limit. |
+| **5 logins a minute per IP, burst of 5** | A few typos go through at once; guessing slows to one try every 12 seconds. | Many IPs together get past it; per-account limits would have to live in the apps. |
+| **Host networking** | nginx sees each client's real IP. | Linux only. |
+| **429 as ProblemDetail** | The frontend shows "Too Many Requests", same as any other error. | None. |

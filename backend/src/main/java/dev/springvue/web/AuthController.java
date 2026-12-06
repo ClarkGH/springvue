@@ -1,43 +1,31 @@
 package dev.springvue.web;
 
-import dev.springvue.entity.User;
-import dev.springvue.repository.UserRepository;
 import dev.springvue.security.JwtService;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import dev.springvue.security.LoginService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final LoginService loginService;
     private final JwtService jwtService;
 
-    public AuthController(UserRepository userRepository,
-                          PasswordEncoder passwordEncoder,
-                          JwtService jwtService) {
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
+    public AuthController(LoginService loginService, JwtService jwtService) {
+        this.loginService = loginService;
         this.jwtService = jwtService;
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request) {
-        if (request.getUsername() == null || request.getUsername().isBlank()
-                || request.getPassword() == null || request.getPassword().isBlank()) {
-            return ResponseEntity.badRequest().build();
-        }
-        return userRepository.findByUsername(request.getUsername().trim())
-                .filter(user -> passwordEncoder.matches(request.getPassword(), user.getPasswordHash()))
-                .map(user -> {
-                    String token = jwtService.generateToken(user.getUsername());
-                    return ResponseEntity.ok(new LoginResponse(token, user.getUsername()));
-                })
-                .orElse(ResponseEntity.status(401).build());
+    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
+        return loginService.authenticate(request.username().trim(), request.password())
+                .map(user -> new LoginResponse(jwtService.generateToken(user.getUsername()), user.getUsername()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
     }
 }

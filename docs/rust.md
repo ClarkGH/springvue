@@ -10,10 +10,10 @@ Implementation details for the Actix-web backend. See [General design](design.md
 |---------------|-----------------|----------------------------------------|
 | HTTP server   | **actix-web**   | Extractor-based handlers, middleware   |
 | Async runtime | **tokio**       | `rt-multi-thread` + `macros`           |
-| DB            | **sqlx**        | Async Postgres, compile-time checked   |
-| Migrations    | **sqlx-cli**    | `sqlx migrate`                         |
+| DB            | **sqlx**        | Async Postgres; runtime `query_as` to start, so builds need no live DB |
+| Migrations    | none            | Flyway (Java) owns the schema          |
 | JSON          | **serde**, **serde_json** | DTOs, request/response bodies |
-| JWT           | **jsonwebtoken**| HS256 sign/verify                      |
+| JWT           | **jsonwebtoken**| HS512 sign/verify                      |
 | Passwords     | **bcrypt**      | Hash (seed), verify (login)            |
 | Config        | **dotenvy**     | Load `.env`                            |
 
@@ -21,9 +21,9 @@ Implementation details for the Actix-web backend. See [General design](design.md
 
 ## Schema
 
-Use the same tables as [General design](design.md). Migrations live in `rust-backend/migrations/` (e.g. `20250129000001_create_tables.sql`). Run `sqlx migrate run` at startup (or via `sqlx::migrate!()`) or manually with `sqlx-cli`. The schema SQL matches `backend/src/main/resources/db/migration/V1__create_tables.sql` (users + todos + index).
+Rust uses the same `springvue` database and the tables Flyway creates (`backend/src/main/resources/db/migration/`). It runs no migrations, so the two backends can't drift apart. Java must have started once before Rust; at startup Rust checks that the tables exist and exits with a clear message if they don't.
 
-**PostgreSQL 15+**: Same `GRANT` requirements as general design. Use the same DB user (e.g. `springvue`) or a dedicated one; keep credentials in `.env`.
+**Database role**: log in as `springvue_app`, the runtime role from `backend/db/roles.sql`, never the schema owner. Keep credentials in `.env`.
 
 ---
 
@@ -33,18 +33,16 @@ Use the same tables as [General design](design.md). Migrations live in `rust-bac
 rust-backend/
 ├── Cargo.toml
 ├── .env.example
-├── migrations/
-│   └── ..._create_tables.sql
 └── src/
     ├── main.rs          # Build app, mount routes, run server
     ├── config.rs        # DB URL, JWT secret, etc. from env
-    ├── error.rs         # Shared error → HTTP status (optional)
+    ├── error.rs         # AppError → ProblemDetail responses
     ├── auth/
     │   ├── mod.rs
     │   ├── jwt.rs       # Generate / validate JWT
-    │   └── middleware.rs # Bearer extract, validate, inject user
+    │   └── middleware.rs # AuthUser extractor: Bearer token → user lookup → user id
     ├── db/
-    │   ├── mod.rs       # Pool, migrate
+    │   ├── mod.rs       # Pool, schema check
     │   └── user.rs      # User lookup, dev seed
     ├── handlers/
     │   ├── mod.rs
@@ -59,23 +57,24 @@ rust-backend/
 
 - **User**: `id`, `username`, `password_hash`, `created_at`. Use `sqlx::FromRow` for DB mapping.
 - **Todo**: `id`, `title`, `completed`, `created_at`, `user_id`. Same.
-- **DTOs**: Request/response structs with `serde::Serialize` / `Deserialize`. Use `#[serde(rename = "camelCase")]` (e.g. `createdAt`) so JSON matches the [API contract](design.md#api-contract). `LoginRequest` / `LoginResponse`, `CreateTodoRequest`, `UpdateTodoRequest` (`title`, `completed` optional), and a todo response DTO.
+- **DTOs**: Request/response structs with `serde::Serialize` / `Deserialize`. Use `#[serde(rename_all = "camelCase")]` (e.g. `createdAt`) so JSON matches the [API contract](design.md#api-contract). `LoginRequest` / `LoginResponse`, `CreateTodoRequest`, `UpdateTodoRequest` (`title`, `completed` optional), and a todo response DTO.
 
 ---
 
 ## DB layer
 
-- Create a `PgPool` from `DATABASE_URL`, run migrations on startup, and inject the pool via `web::Data`.
-- **User**: “Find by username” query; used at login and to resolve current user from JWT subject.
-- **Dev seed**: If `DEV_SEED=true` (or similar) and no user `user` exists, insert one with `bcrypt::hash("password", ...)` and username `user`. Gate on dev-only config.
+- Create a `PgPool` from `DATABASE_URL` with the same pool size and acquire timeout as Java's Hikari settings, check the schema exists, and inject the pool via `web::Data`.
+- **User**: “Find by username” query; used at login and, once per request, by the auth extractor.
+- **Todos**: every query takes the user id and filters on it in SQL (`AND user_id = $2`); no query loads a todo by id alone. Bound parameters only, never `format!`. Same query count as Java: create = count + insert, update = select + update, delete = one `DELETE … WHERE id = $1 AND user_id = $2`.
+- **Dev seed**: Only when `RUST_ENV=dev`: if no user `user` exists, insert one with `bcrypt::hash("password", 10)` and log that it did.
 
 ---
 
 ## Auth
 
-- **Login** (`POST /api/auth/login`): Parse `{ username, password }`. 400 if missing/blank. Look up user, `bcrypt::verify`; 401 if not found or mismatch. Issue JWT (subject = username, iat, exp) via `jsonwebtoken`, return `{ token, username }`.
-- **JWT**: HS256, same claim shape as Java `JwtService`. Use `APP_JWT_SECRET` (min 32 bytes), `APP_JWT_EXPIRATION_MS` (default 86400000). Fail startup if secret too short in prod.
-- **Middleware / extractor**: Read `Authorization: Bearer <token>`. Validate JWT, extract username, attach to request (or extractor). Protected handlers use “current username” and resolve `user_id` when needed. Missing/invalid token → 401.
+- **Login** (`POST /api/auth/login`): Parse `{ username, password }`. 400 if missing/blank or the password is over 72 bytes. Look up the user; `bcrypt::verify` against the user's hash, or a dummy hash made at startup if the user doesn't exist, inside `web::block`; 401 if not found or mismatch. Issue JWT (`sub` = username, `iat`, `exp`, `iss` = `springvue`, `aud` = `springvue-api`) via `jsonwebtoken`, return `{ token, username }`.
+- **JWT**: HS512 only, same claims as Java `JwtService`. Use `APP_JWT_SECRET` (min 64 bytes), `APP_JWT_EXPIRATION_MS` (default 1800000), `leeway = 0`; require `exp`, `sub`, `iss`, `aud`. Always fail startup if the secret is missing or short, and outside `RUST_ENV=dev` if it's one of the published secrets.
+- **Extractor** (`AuthUser`, `FromRequest`): reads `Authorization: Bearer <token>` (case-sensitive `Bearer`, like Java), validates the JWT, looks up the user (401 if they no longer exist), and yields the user id. Handlers never see the token. Never log the `Authorization` header or request bodies.
 
 ---
 
@@ -84,25 +83,28 @@ rust-backend/
 - **Auth**: `POST /api/auth/login` only (see Auth above).
 - **Todos**: All require auth. Scope by current user’s id.
   - `GET /api/todos` → list for user, newest-first; 401 if unauthenticated.
-  - `POST /api/todos` → create from `{ title }`; 400 if blank, 401 if unauthenticated.
+  - `POST /api/todos` → 201 with the created todo; 400 if the title is missing, blank, or over 255 characters; 409 at 1,000 todos.
   - `GET /api/todos/:id` → 404 if not found or not owner.
-  - `PUT /api/todos/:id` → body `{ title?, completed? }`; apply only provided fields; 404 if not found or not owner.
+  - `PUT /api/todos/:id` → body `{ title?, completed? }`; apply only provided fields; 400 if `title` is given but blank; 404 if not found or not owner.
   - `DELETE /api/todos/:id` → 204; 404 if not found or not owner.
+- **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes).
+- **Bad ids**: a non-numeric or overflowing `{id}` must be 400, like Java [VERIFY Actix's default for a failed `Path<i64>`].
+- **Body limit**: `JsonConfig` limit 16 KB → 413, before the token check like Java.
 
-Map errors to 400, 401, 404 as in the [API contract](design.md#api-contract).
+Errors are ProblemDetail bodies with exactly Java's keys and text (`{ "status", "title", "detail"? }`, `application/problem+json`): 400, 401, 404, 409, 413 as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text.
 
 ---
 
 ## Config
 
-- **dotenvy**: Load `.env`. Use `DATABASE_URL`, `APP_JWT_SECRET`, `APP_JWT_EXPIRATION_MS`, optional `DEV_SEED` or `RUST_ENV=dev`. Provide `.env.example` with safe defaults and document in README.
+- **dotenvy**: Load `.env`. Use `DATABASE_URL`, `APP_JWT_SECRET`, `APP_JWT_EXPIRATION_MS`, optional `RUST_ENV=dev`. Provide `.env.example` with dev values, clearly marked as dev only, and document it in README.
 
 ---
 
 ## Delivery
 
-- **Run**: `cargo run` from `rust-backend/`. Server binds to configurable host/port (e.g. `0.0.0.0:8080`).
-- **With frontend**: Use the same Postgres DB (or a copy) as Java. For dev, run Vue via `cd frontend && pnpm dev` and point the Vite proxy at the Rust server (e.g. `http://localhost:8080`). Ensure CORS is configured if frontend and API differ by origin.
+- **Run**: `cargo run` from `rust-backend/`. Server binds to port **8081**, so it can run next to Spring on 8080. API only: Rust doesn't serve the Vue app.
+- **With frontend**: Same Postgres DB as Java. For dev, run Vue via `cd frontend && pnpm dev` and point the Vite proxy at `http://localhost:8081`. The proxy keeps everything on one origin, so no CORS is needed; never add a permissive CORS layer.
 - **Smoke-test**: Log in, list todos, create/update/delete via the Vue app to validate the API contract and config.
 
 ---
@@ -111,6 +113,7 @@ Map errors to 400, 401, 404 as in the [API contract](design.md#api-contract).
 
 - **Connection pooling**: sqlx pool (default). Tune pool size so (instances × pool size) &lt; Postgres `max_connections`. Use PgBouncer when many instances share the DB.
 - **Stateless + horizontal scale**: JWT and stateless auth; no session affinity.
-- **Caching**: Cache “username → userId” or embed `userId` in JWT to avoid a DB lookup per request. Use Redis (or similar) when multiple instances share cache.
-- **Rate limiting**: Throttle `POST /api/auth/login` (e.g. per IP); document the approach. Optionally add actix-web middleware or a reverse-proxy.
+- **Caching**: Cache “username → userId” or embed `userId` in JWT to avoid a DB lookup per request. Use Redis (or similar) when multiple instances share cache. Not now: Java looks the user up on every request, and Rust must match.
+- **Rate limiting**: At a reverse proxy, not in the app, the same as Java (see [decisions](decisions.md#project-decisions)).
+- **bcrypt**: run it inside `web::block` so an ~60 ms hash doesn't stall an async worker.
 - **Observability**: Add `tracing` + `tracing-actix-web` and metrics when operating under load.

@@ -1,0 +1,7 @@
+app:
+  jwt:
+    secret: test-only-secret-long-enough-for-hs512-which-needs-sixty-four-bytes
+
+logging:
+  level:
+    dev.springvue.security: DEBUG

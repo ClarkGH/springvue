@@ -45,32 +45,30 @@ Rules, architecture, and diagrams live in **[DESIGN.md](DESIGN.md)** and **[/doc
 - **docs/java.md** — Java (Spring) backend
 - **docs/rust.md** — Rust (Actix) backend
 - **docs/benchmarks.md** — Performance stipulations for comparing Rust vs Java
+- **docs/security-review.md** — Security findings, their status, and the dependency scan
+- **docs/decisions.md** — Decisions made while fixing them, and what each one costs
 
 ---
 
 ## How to run
 
-**Requirements:** Java 17+, Node 18+, pnpm, PostgreSQL.
+**Requirements:** Java 17+, Node 18+, pnpm, PostgreSQL. Docker for the backend tests.
 
 ### Database
 
-Create a DB and user (or adjust config per "Config & secrets" below). Flyway needs schema permissions (PostgreSQL 15+ restricts `public` by default):
+Create the database, then the two roles: `springvue_owner` owns the schema and runs migrations, and `springvue_app` is what the app logs in as. It can read and write rows but can't change tables.
 
-```sql
-CREATE DATABASE springvue;
-CREATE USER springvue WITH PASSWORD 'springvue';
-GRANT ALL PRIVILEGES ON DATABASE springvue TO springvue;
-\c springvue
-GRANT ALL ON SCHEMA public TO springvue;
-GRANT CREATE ON SCHEMA public TO springvue;
+```bash
+sudo -u postgres psql -c "CREATE DATABASE springvue;"
+sudo -u postgres psql -d springvue -f backend/db/roles.sql
 ```
 
 ### Config & secrets
 
-Sensitive values (DB URL/user/password, JWT secret) are set via env vars or a local config file. Defaults in `application.yml` are for local dev only.
+`./run.sh` uses the `dev` profile, which holds a dev DB password and JWT secret, since this project is not currently planned to be hosted on a public service. Run Maven directly without a profile and there are no defaults for the DB password or JWT secret: set them via env vars or a local config file.
 
-- **Env vars** (recommended for prod):  
-  `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `APP_JWT_SECRET`, optional `APP_JWT_EXPIRATION_MS`.
+- **Env vars**:  
+  `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD`, `APP_JWT_SECRET` (at least 64 bytes; make one with `openssl rand -base64 64`), optional `APP_JWT_EXPIRATION_MS` (default 30 minutes).
 
 - **Local file** (gitignored):  
   Copy `backend/src/main/resources/application-local.yml.example` to `application-local.yml`, fill in values, then run with `--spring.profiles.active=local` (e.g. `./run.sh -Dspring-boot.run.profiles=dev,local`).
@@ -84,6 +82,18 @@ From the project root:
 ./run.sh
 ```
 
-`build.sh` installs frontend deps, builds the Vue app, and copies it into the backend static folder. `run.sh` starts the Spring Boot server. Open the app at the backend URL (e.g. `http://localhost:8080`).
+`build.sh` installs frontend deps, builds the Vue app, and copies it into the backend static folder. `run.sh` starts the Spring Boot server. Open the app at the backend URL (e.g. `http://localhost:8080`) and log in as `user` / `password`.
+
+### Login rate limit (optional)
+
+`./proxy.sh` puts nginx in front of the running backend on <http://localhost:8000> and limits logins to 5 a minute per IP. Needs Docker and Linux. Point it at Rust with `BACKEND_PORT=8081 ./proxy.sh`; check it with `./proxy/check.sh`.
+
+### Test
+
+```bash
+cd backend && ./mvnw test
+```
+
+Tests run against a throwaway Postgres in Docker (Testcontainers), so your dev database is never touched.
 
 The phrase doctor-cool is easy to search-for. Using it for build/run's so I can search for individual command break points.

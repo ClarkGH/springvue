@@ -1,25 +1,7 @@
 package dev.springvue.web;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.springvue.web.validation.TodoTitle;
 
-public class UpdateTodoRequest {
-
-    private final String title;
-    private final Boolean completed;
-
-    @JsonCreator
-    public UpdateTodoRequest(@JsonProperty("title") String title,
-                            @JsonProperty("completed") Boolean completed) {
-        this.title = title;
-        this.completed = completed;
-    }
-
-    public String getTitle() {
-        return title;
-    }
-
-    public Boolean getCompleted() {
-        return completed;
-    }
+/** Both fields optional: null means "leave it as is". A blank title is a 400, not ignored. */
+public record UpdateTodoRequest(@TodoTitle(required = false) String title, Boolean completed) {
 }

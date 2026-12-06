@@ -1,0 +1,29 @@
+# Login rate limit (S4), kept out of both backends so they stay identical. proxy.sh fills in the
+# two ports at startup (envsubst, filtered to those names); nginx's own $variables are left alone.
+
+# 5 logins a minute per client IP; a burst of 5 lets a few typos through without waiting.
+limit_req_zone $binary_remote_addr zone=login:10m rate=5r/m;
+limit_req_status 429;
+
+server {
+    listen ${PROXY_PORT};
+    server_tokens off;
+
+    location = /api/auth/login {
+        limit_req zone=login burst=5 nodelay;
+        proxy_pass http://127.0.0.1:${BACKEND_PORT};
+        proxy_set_header Host $host;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:${BACKEND_PORT};
+        proxy_set_header Host $host;
+    }
+
+    # Same error shape as the backends, so the frontend shows "Too Many Requests", not an HTML page.
+    error_page 429 = @too_many_requests;
+    location @too_many_requests {
+        default_type application/problem+json;
+        return 429 '{"status":429,"title":"Too Many Requests"}';
+    }
+}

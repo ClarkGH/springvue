@@ -4,6 +4,8 @@ A review of the whole springvue codebase (Java backend, Vue frontend, config, sc
 
 springvue is a proof of concept that isn't hosted anywhere. Severities are rated as if it were deployed, because that's the habit worth practicing.
 
+The choices made while fixing these, and what each one costs, are in [decisions.md](decisions.md).
+
 ## How this was checked
 
 - Read every Java, TypeScript, Vue, config, and script file.
@@ -14,20 +16,22 @@ The jar was built on 2026-01-27, the same day as the last Java source change; la
 
 ## Summary
 
-| ID | Finding | Severity | Confirmed by |
-|----|---------|----------|--------------|
-| S1 | Login timing reveals which usernames exist | High | Probe: ~6 ms unknown user vs. ~90 ms known user |
-| S2 | Known-vulnerable dependencies (Spring Security, Tomcat) | High | Versions in `~/.m2` vs. advisories |
-| S3 | Public default JWT secret and DB password used when env vars are missing | High | `application.yml` |
-| S4 | No rate limit on login; bcrypt makes it a cheap CPU drain | Medium | Code |
-| S5 | No input bounds: long titles 500, unbounded request bodies | Medium | Probe: 300-char title → 500; 5 MB body accepted and parsed |
-| S6 | Unbounded list and unlimited todos per user | Medium | Code |
-| S7 | Tokens: 24-hour life, no issuer or audience, still accepted after the user is deleted | Medium | Code, probe |
-| S8 | Unauthenticated requests get 403, not 401 | Medium (contract) | Probe |
-| S9 | Missing CSP, Referrer-Policy, Permissions-Policy | Low | Probe |
-| S10 | One database user for both migrations and runtime, with full schema rights | Low | README |
-| S11 | Spring's generated in-memory user and password logged at startup | Low | Startup log |
-| S12 | Frontend doesn't handle expired or rejected tokens | Low | Code |
+| ID | Finding | Severity | Confirmed by | Status |
+|----|---------|----------|--------------|--------|
+| S1 | Login timing reveals which usernames exist | High | Probe: ~6 ms unknown user vs. ~90 ms known user | Fixed: ~64 ms either way |
+| S2 | Known-vulnerable dependencies (Spring Security, Tomcat) | High | Versions in `~/.m2` vs. advisories | Fixed for Java (Spring Boot 4.2) and the frontend (`pnpm update`); Rust updates pending, see [Dependency scan](#dependency-scan) |
+| S3 | Public default JWT secret and DB password used when env vars are missing | High | `application.yml` | Fixed |
+| S4 | No rate limit on login; bcrypt makes it a cheap CPU drain | Medium | Code | Fixed at the reverse proxy (`./proxy.sh`) |
+| S5 | No input bounds: long titles 500, unbounded request bodies | Medium | Probe: 300-char title → 500; 5 MB body accepted and parsed | Fixed: 400 and 413 |
+| S6 | Unbounded list and unlimited todos per user | Medium | Code | Fixed with a 1,000-todo cap; pagination later |
+| S7 | Tokens: 24-hour life, no issuer or audience, still accepted after the user is deleted | Medium | Code, probe | Fixed |
+| S8 | Unauthenticated requests get 403, not 401 | Medium (contract) | Probe | Fixed |
+| S9 | Missing CSP, Referrer-Policy, Permissions-Policy | Low | Probe | Fixed |
+| S10 | One database user for both migrations and runtime, with full schema rights | Low | README | Fixed |
+| S11 | Spring's generated in-memory user and password logged at startup | Low | Startup log | Fixed |
+| S12 | Frontend doesn't handle expired or rejected tokens | Low | Code | Fixed |
+
+Fixes are dated 2026-12-05 and 2026-12-06; what each one traded off is in [decisions.md](decisions.md).
 
 What's already right:
 
@@ -251,6 +255,10 @@ The scanner reads `frontend/pnpm-lock.yaml` and `rust-backend/Cargo.lock` fully,
 | Rust, from `sqlx-cli` | 24 of the 59 advisories (openssl, rsa, libsqlite3-sys, and others) | `sqlx-cli` is a command-line tool listed as a library by mistake. | Removed in Phase 3 of the plan. |
 | Rust, from older locked versions | actix-http request smuggling, decompression limits, bytes, time, tokio, url | The lockfile predates the fixes. | `cargo update` (actix-web 4.21, actix-http 3.22). |
 | Rust, from actix-web defaults | cookie, h2, and 13 zstd advisories | The app uses no cookies, HTTP/2 or compression. | `actix-web` with `default-features = false, features = ["macros"]`. |
+
+Rescan on 2026-12-06 after `pnpm update`: the frontend has 0 findings. Rust has 61, two more than above, because new advisories were published since; Phase 3 handles them.
+
+Final Phase 1 check on 2026-12-06: the Java runtime classpath has 0 findings in 94 libraries; every case in the [test matrix](#architecture-changes-for-java) has a passing Java test; login takes ~72 ms for known and unknown usernames alike.
 
 ### Scanner false positives
 

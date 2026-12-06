@@ -1,18 +1,6 @@
 package dev.springvue.web;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.springvue.web.validation.TodoTitle;
 
-public class CreateTodoRequest {
-
-    private final String title;
-
-    @JsonCreator
-    public CreateTodoRequest(@JsonProperty("title") String title) {
-        this.title = title;
-    }
-
-    public String getTitle() {
-        return title;
-    }
+public record CreateTodoRequest(@TodoTitle String title) {
 }

@@ -23,7 +23,7 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 
 1. **Same API**: Both backends implement the same [API contract](design.md#api-contract). Benchmarks use the same requests (paths, headers, bodies).
 2. **Same schema and data**: Use the same `users` / `todos` tables. For a given run, seed or load data consistently (e.g. same user count, same todo count per user). Document schema version (e.g. migration) and any seed script.
-3. **Same database**: Either (a) one Postgres instance, one backend at a time, or (b) two identical DBs (same Postgres version, config, and data) if running backends in parallel. Document which.
+3. **Same database**: One Postgres instance, one backend at a time. Both use the schema Flyway creates; Rust runs no migrations of its own (see [decisions](decisions.md#project-decisions)).
 4. **Isolated runs**: No other heavy processes on the same machine during a run. Same OS, same hardware for both backends when comparing.
 5. **Documented config**: Record Java version, JVM opts (heap, GC), Rust build (`release`), and any tunables (pool size, threads). Use **release** builds for Rust; use production-like JVM settings for Java (e.g. `-Xmx`, `-XX:+UseG1GC`).
 6. **Warm-up**: Exclude warm-up phase from reported metrics (e.g. discard first N seconds or first K requests). Document warm-up policy.
@@ -43,12 +43,14 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 - **Endpoints**: At minimum, cover `POST /api/auth/login`, `GET /api/todos`, `POST /api/todos`, `PUT /api/todos/:id`, `DELETE /api/todos/:id`. Mixed workloads should reflect realistic usage (e.g. more reads than writes).
 - **Concurrency**: Run at several concurrency levels (e.g. 1, 10, 50, 100, 200) to see how each backend scales. Document concurrent clients and total request count per run.
 - **Auth**: Authenticated requests must send a valid `Authorization: Bearer <token>`. Use a small set of seeded users and obtain JWTs before the benchmark, or use a login step in the workload. Don’t benchmark login-only unless that’s explicitly the goal.
+- **Token lifetime**: Tokens expire after 30 minutes. Keep each timed run shorter than that, or fetch fresh tokens between runs, or later requests fail with 401 and skew the results.
+- **Todo cap**: Each user can have at most 1,000 todos (409 past that). Seed below the cap, and keep create-heavy runs from filling it.
 
 ---
 
 ## Tooling
 
-- Use a single HTTP load tool (e.g. `wrk`, `hey`, `k6`, `ab`) for both backends so methodology is comparable. Document tool, version, and exact command (or config file).
+- Use **k6** for both backends (scenarios in JavaScript, mixed workloads, JSON summaries). Document its version and the exact command or script.
 - Script runs (e.g. shell or `Makefile` targets) so others can reproduce. Store any benchmark config (k6 script, wrk Lua) in the repo.
 
 ---
@@ -72,4 +74,4 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 
 - **Sweeps**: Vary pool size, thread count, or JVM opts and record impact.
 - **Sustained load**: Long-running runs (e.g. 5–10 minutes) to check for degradation or leaks.
-- **Rate limiting**: If rate limiting is enabled, document it; it will cap throughput and affect comparability.
+- **Rate limiting**: Login is rate-limited at a reverse proxy, not in either backend. Benchmarks hit the backends directly, so the limit never caps throughput.

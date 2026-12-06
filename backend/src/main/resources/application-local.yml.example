@@ -6,13 +6,17 @@
 #
 # Alternatively, set env vars (no local file needed):
 #   SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD
+#   SPRING_FLYWAY_USER, SPRING_FLYWAY_PASSWORD
 #   APP_JWT_SECRET, APP_JWT_EXPIRATION_MS
 
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/springvue
-    username: springvue
-    password: your-db-password
+    username: springvue_app
+    password: your-runtime-role-password
+  flyway:
+    user: springvue_owner
+    password: your-schema-owner-password
 
 app:
   jwt:

@@ -1,25 +1,16 @@
 package dev.springvue.web;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.springvue.security.LoginService;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
-public class LoginRequest {
+public record LoginRequest(
+        @NotBlank @Size(max = 255) String username,
+        @NotBlank String password) {
 
-    private final String username;
-    private final String password;
-
-    @JsonCreator
-    public LoginRequest(@JsonProperty("username") String username,
-                       @JsonProperty("password") String password) {
-        this.username = username;
-        this.password = password;
-    }
-
-    public String getUsername() {
-        return username;
-    }
-
-    public String getPassword() {
-        return password;
+    @AssertTrue(message = "password must be at most " + LoginService.MAX_PASSWORD_BYTES + " bytes")
+    public boolean isPasswordWithinBcryptLimit() {
+        return password == null || !LoginService.passwordTooLong(password);
     }
 }

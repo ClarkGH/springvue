@@ -1,8 +1,6 @@
 package dev.springvue.config;
 
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -23,19 +21,24 @@ public class SpaConfig implements WebMvcConfigurer {
         registry.addResourceHandler("/**")
                 .addResourceLocations("classpath:/static/")
                 .resourceChain(true)
-                .addResolver(new PathResourceResolver() {
-                    @Override
-                    protected Resource getResource(String resourcePath, Resource location) throws IOException {
-                        if (resourcePath.equals("api") || resourcePath.startsWith("api/")) {
-                            return null;
-                        }
-                        String path = resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
-                        Resource resource = location.createRelative(path);
-                        if (resource.exists() && resource.isReadable()) {
-                            return resource;
-                        }
-                        return new ClassPathResource("/static/index.html");
-                    }
-                });
+                .addResolver(new SpaFallbackResolver());
+    }
+
+    static class SpaFallbackResolver extends PathResourceResolver {
+
+        @Override
+        protected Resource getResource(String resourcePath, Resource location) throws IOException {
+            if (resourcePath.equals("api") || resourcePath.startsWith("api/")) {
+                return null;
+            }
+            String path = resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
+            Resource resource = location.createRelative(path);
+            if (resource.exists() && resource.isReadable()) {
+                return resource;
+            }
+            // A jar built without the frontend has no index.html: 404 rather than a 500.
+            Resource index = location.createRelative("index.html");
+            return index.exists() && index.isReadable() ? index : null;
+        }
     }
 }

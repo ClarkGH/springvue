@@ -1,0 +1,12 @@
+# Dev-only values. They're public on GitHub, so the app refuses this JWT secret
+# outside the dev profile (JwtService).
+
+spring:
+  datasource:
+    password: springvue_app
+  flyway:
+    password: springvue_owner
+
+app:
+  jwt:
+    secret: springvue-dev-secret-min-256-bits-for-hs256-please-override-in-prod

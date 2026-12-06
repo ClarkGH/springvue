@@ -120,6 +120,7 @@ function logout() {
       <input
         v-model="newTitle"
         type="text"
+        maxlength="255"
         placeholder="New todo..."
         :disabled="loading"
       />
@@ -141,6 +142,7 @@ function logout() {
           <input
             v-model="editingTitle"
             type="text"
+            maxlength="255"
             class="edit-input"
             @keyup.enter="saveEdit"
             @keyup.esc="cancelEdit"

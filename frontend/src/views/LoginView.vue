@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { apiJson } from '@/api/client'
+import { ApiError, apiJson } from '@/api/client'
 
+const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
 const username = ref('')
 const password = ref('')
-const error = ref('')
+const error = ref(route.query.expired ? 'Your session ended. Please log in again.' : '')
 const loading = ref(false)
 
 async function submit() {
@@ -27,7 +28,11 @@ async function submit() {
     authStore.setAuth(res.token, res.username)
     router.replace('/')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Login failed'
+    if (e instanceof ApiError && e.status === 401) {
+      error.value = 'Wrong username or password'
+    } else {
+      error.value = e instanceof Error ? e.message : 'Login failed'
+    }
   } finally {
     loading.value = false
   }

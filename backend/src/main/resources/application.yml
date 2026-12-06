@@ -1,4 +1,4 @@
-# Sensitive values are overridden by env vars below. For local overrides without
+# Sensitive values come from env vars; dev values are in application-dev.yml. For local overrides without
 # env vars, copy application-local.yml.example to application-local.yml, fill in
 # values, and run with: --spring.profiles.active=local
 
@@ -7,22 +7,26 @@ spring:
     name: backend
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/springvue}
-    username: ${SPRING_DATASOURCE_USERNAME:springvue}
-    password: ${SPRING_DATASOURCE_PASSWORD:springvue}
+    # The runtime role can only read and write rows; Flyway logs in as the schema owner (backend/db/roles.sql).
+    username: ${SPRING_DATASOURCE_USERNAME:springvue_app}
+    # No password default: set SPRING_DATASOURCE_PASSWORD, or use the dev profile.
     driver-class-name: org.postgresql.Driver
+  flyway:
+    user: ${SPRING_FLYWAY_USER:springvue_owner}
+    # No password default: set SPRING_FLYWAY_PASSWORD, or use the dev profile.
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
     properties:
       hibernate:
         default_schema: public
-    database-platform: org.hibernate.dialect.PostgreSQLDialect
 
 server:
   port: 8080
 
 app:
   jwt:
-    secret: ${APP_JWT_SECRET:springvue-dev-secret-min-256-bits-for-hs256-please-override-in-prod}
-    expiration-ms: ${APP_JWT_EXPIRATION_MS:86400000}
+    # No secret default: set APP_JWT_SECRET (openssl rand -base64 64), or use the dev profile.
+    expiration-ms: ${APP_JWT_EXPIRATION_MS:1800000}
