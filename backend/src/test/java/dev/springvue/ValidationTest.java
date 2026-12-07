@@ -104,6 +104,27 @@ class ValidationTest {
     }
 
     @Test
+    void wrongJsonTypesAre400NotCoerced() throws Exception {
+        long id = createdId("typed");
+        expectProblem(send(post("/api/todos"), "{\"title\":5}"), 400);
+        expectProblem(send(post("/api/todos"), "{\"title\":1.5}"), 400);
+        expectProblem(send(post("/api/todos"), "{\"title\":true}"), 400);
+        expectProblem(send(put("/api/todos/" + id), "{\"completed\":\"true\"}"), 400);
+        expectProblem(send(put("/api/todos/" + id), "{\"completed\":\"\"}"), 400);
+        expectProblem(send(put("/api/todos/" + id), "{\"completed\":1}"), 400);
+        expectProblem(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":123,\"password\":\"x\"}")), 400);
+    }
+
+    @Test
+    void nullCompletedStillMeansLeaveItAsIs() throws Exception {
+        long id = createdId("untouched");
+        send(put("/api/todos/" + id), "{\"completed\":null}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed").value(false));
+    }
+
+    @Test
     void badIdsAre400() throws Exception {
         expectProblem(mvc.perform(auth(get("/api/todos/abc"))), 400);
         expectProblem(mvc.perform(auth(get("/api/todos/99999999999999999999"))), 400);

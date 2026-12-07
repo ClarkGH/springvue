@@ -39,14 +39,14 @@ YAGNI'ing up a spring & vue SPA monolith proof of concept. Doesn't need to be pr
 
 ## Design and docs
 
-Rules, architecture, and diagrams live in **[DESIGN.md](DESIGN.md)** and **[/docs](docs/)**. DESIGN.md indexes the split:
+Rules, architecture, and diagrams live in **[/docs](docs/)**:
 
-- **docs/design.md** — General (scope, API contract, frontend, security, scale)
-- **docs/java.md** — Java (Spring) backend
-- **docs/rust.md** — Rust (Actix) backend
-- **docs/benchmarks.md** — Performance stipulations for comparing Rust vs Java
-- **docs/security-review.md** — Security findings, their status, and the dependency scan
-- **docs/decisions.md** — Decisions made while fixing them, and what each one costs
+- **[docs/design.md](docs/design.md)** — General (scope, API contract, frontend, security, scale)
+- **[docs/java.md](docs/java.md)** — Java (Spring) backend
+- **[docs/rust.md](docs/rust.md)** — Rust (Actix) backend
+- **[docs/benchmarks.md](docs/benchmarks.md)** — Comparing Rust vs Java, and how to run the bench
+- **[docs/security-review.md](docs/security-review.md)** — Security findings, their status, and the dependency scan
+- **[docs/decisions.md](docs/decisions.md)** — Decisions made along the way, and what each one costs
 
 ---
 
@@ -95,5 +95,13 @@ cd backend && ./mvnw test
 ```
 
 Tests run against a throwaway Postgres in Docker (Testcontainers), so your dev database is never touched.
+
+### Benchmark
+
+```bash
+scripts/bench/run.sh java
+```
+
+Takes about 72 minutes, uses its own Postgres in Docker, and writes a report to `scripts/bench/results/`. Details: [docs/benchmarks.md](docs/benchmarks.md#running-it).
 
 The phrase doctor-cool is easy to search-for. Using it for build/run's so I can search for individual command break points.

@@ -5,6 +5,7 @@ import dev.springvue.security.JwtAuthFilter;
 import dev.springvue.security.JwtService;
 import dev.springvue.web.error.BodySizeLimitFilter;
 import dev.springvue.web.error.ProblemWriter;
+import org.springframework.boot.tomcat.TomcatConnectorCustomizer;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,6 +19,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
 @Configuration
@@ -69,6 +71,22 @@ public class SecurityConfig {
         registration.addUrlPatterns("/api/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;
+    }
+
+    // Without this, firewall rejections (%2e%2e, ;, //, %2F) get Boot's old error body, which echoes the path.
+    @Bean
+    public RequestRejectedHandler requestRejectedHandler(ProblemWriter problems) {
+        return (request, response, e) -> problems.write(request, response, HttpStatus.BAD_REQUEST);
+    }
+
+    // Tomcat answers %2F (and decodes %5C) itself, with an HTML page; passing both through lets the firewall
+    // above reject them instead. Paths that climb above the root (/%2e%2e/) still get Tomcat's page.
+    @Bean
+    public TomcatConnectorCustomizer encodedSlashesReachFirewall() {
+        return connector -> {
+            connector.setEncodedSolidusHandling("passthrough");
+            connector.setEncodedReverseSolidusHandling("passthrough");
+        };
     }
 
     @Bean

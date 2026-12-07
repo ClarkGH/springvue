@@ -19,14 +19,52 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 
 ---
 
+## Running it
+
+`scripts/bench/run.sh java` runs the whole benchmark in one command. It takes about 72 minutes and writes a report to `scripts/bench/results/<time>-java/summary.md`. Results aren't committed: the numbers depend on the machine, so run your own.
+
+**Needs:** Linux, Docker, Java 17+, Python 3 and `taskset`, with ports 8080 and 55432 free.
+
+**What it does:**
+
+1. Builds the jar and starts a fresh Postgres 16: Flyway's schema, then 200 users with 100 todos each.
+2. Starts the backend with the `dev,bench` profiles. [`application-bench.yml`](../backend/src/main/resources/application-bench.yml) fixes the thread and pool settings Rust has to copy.
+3. For every round, scenario and concurrency level: a 10 s warm-up that's thrown away, then a timed 30 s k6 run while CPU and memory are sampled.
+4. Writes `summary.md` and `results.json`. Every number is the median of 3 rounds.
+
+| Setting | Default | Env var |
+|---|---|---|
+| Rounds | 3 | `BENCH_REPEATS` |
+| Warm-up / timed run | 10 s / 30 s | `BENCH_WARMUP` / `BENCH_DURATION` |
+| Concurrent users (VUs) | 1, 10, 50, 100, 200 | `BENCH_LEVELS` |
+| Scenarios | login, list, create, update, delete, mixed | `BENCH_SCENARIOS` |
+| Seed | 200 users × 100 todos | `BENCH_USERS` / `BENCH_TODOS` |
+| CPUs: backend / Postgres / k6 | `0-3,8-11` / `4,5,12,13` / `6,7,14,15` | `BENCH_BACKEND_CPUS` / `BENCH_PG_CPUS` / `BENCH_K6_CPUS` |
+
+The default CPU split is for an 8-core, 16-thread CPU where threads n and n+8 share a core. On another CPU, set the three CPU variables so each process gets whole cores (`lscpu -e` shows which threads share one).
+
+**Scenarios:** each endpoint on its own, plus `mixed`, where every user repeats 7 lists, 1 create, 1 update and 1 delete.
+
+**Reading the report:**
+
+- **rps by round:** the median hides one odd round. If two rounds disagree, rerun that cell.
+- **⚠ in k6 CPU:** the load generator may have been the limit, not the backend.
+- **⚠ in Other CPU:** other programs (a browser, say) used a full CPU or more. Check that row's rounds.
+
+**Comparing two runs:** `python3 scripts/bench/compare.py <run A> <run B>` marks rows that differ by more than 10%. Latency also has to move by at least 1 ms, since at 1 VU a 0.5 ms wobble is already 25%. Two Java runs on the same machine agreed within 5% on 44 of 45 rows.
+
+Those runs were on a developer's desktop with other programs open, so an isolated machine should give steadier numbers. That's good enough for now: Java and Rust get rerun together once the Rust backend is further along.
+
+---
+
 ## Conditions (fair comparison)
 
 1. **Same API**: Both backends implement the same [API contract](design.md#api-contract). Benchmarks use the same requests (paths, headers, bodies).
 2. **Same schema and data**: Use the same `users` / `todos` tables. For a given run, seed or load data consistently (e.g. same user count, same todo count per user). Document schema version (e.g. migration) and any seed script.
 3. **Same database**: One Postgres instance, one backend at a time. Both use the schema Flyway creates; Rust runs no migrations of its own (see [decisions](decisions.md#project-decisions)).
-4. **Isolated runs**: No other heavy processes on the same machine during a run. Same OS, same hardware for both backends when comparing.
+4. **Isolated runs**: No other heavy processes on the same machine during a run. Same OS, same hardware for both backends when comparing. The bench pins the backend, Postgres and k6 to separate cores and reports how much CPU everything else used.
 5. **Documented config**: Record Java version, JVM opts (heap, GC), Rust build (`release`), and any tunables (pool size, threads). Use **release** builds for Rust; use production-like JVM settings for Java (e.g. `-Xmx`, `-XX:+UseG1GC`).
-6. **Warm-up**: Exclude warm-up phase from reported metrics (e.g. discard first N seconds or first K requests). Document warm-up policy.
+6. **Warm-up**: Exclude warm-up phase from reported metrics (e.g. discard first N seconds or first K requests). Document warm-up policy. The bench throws away a 10 s warm-up before every timed run.
 
 ---
 

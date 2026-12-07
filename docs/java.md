@@ -120,6 +120,8 @@ REST controllers and DTOs in `dev.springvue.web`. All `/api/**` endpoints are au
 - **ApiExceptionHandler** (`web/error/ApiExceptionHandler.java`): `@RestControllerAdvice` that turns every controller error into a ProblemDetail (`{ "status", "title", "detail"? }`): validation, bad JSON, bad ids, 404, 409. Anything unexpected is a 500 with no details in the body; the details go to the log.
 - **ProblemWriter** (`web/error/ProblemWriter.java`): writes the same body for errors sent before Spring MVC runs (Spring Security's 401, the size filter's 413).
 - **BodySizeLimitFilter** (`web/error/BodySizeLimitFilter.java`): request bodies over 16 KB on `/api` get 413, including chunked bodies that arrive without a length. Runs before Spring Security.
+- **JacksonConfig** (`config/JacksonConfig.java`): wrong JSON types are a 400, not coerced. Jackson would turn `{"title":5}` into `"5"` and `{"completed":"true"}` into `true`; Rust's serde refuses both, so Java does too.
+- **Rejected URLs** (`SecurityConfig`): paths with `..`, `;`, `//`, `%2F` or `%5C` get the usual 400 ProblemDetail, without the path. Tomcat passes encoded `/` and `\` through so Spring Security's firewall can reject them. Paths that climb above the root (`/%2e%2e/`) still get Tomcat's plain HTML 400.
 
 ---
 
@@ -127,6 +129,7 @@ REST controllers and DTOs in `dev.springvue.web`. All `/api/**` endpoints are au
 
 - **application.yml**: Datasource URL/user, JPA, server port, `app.jwt.expiration-ms`. Sensitive values come only from env vars (`SPRING_DATASOURCE_*`, `APP_JWT_SECRET`, `APP_JWT_EXPIRATION_MS`); there are no defaults for the DB password or the JWT secret. For local overrides without env vars, copy `application-local.yml.example` to `application-local.yml` and run with `--spring.profiles.active=local`.
 - **Dev profile**: dev values (DB password, JWT secret) live in `application-dev.yml`. `DevDataLoader` creates user `user` / password `password` on first run if no user exists. Use for local development only.
+- **Bench profile**: `application-bench.yml`, used with `dev` (`dev,bench`) by the benchmark. Writes out the pool (10 connections, fixed, 5 s wait), Tomcat threads (200), platform threads and WARN logging, so Rust copies numbers instead of Boot's defaults. See [benchmarks](benchmarks.md#running-it).
 
 ---
 
@@ -139,7 +142,7 @@ REST controllers and DTOs in `dev.springvue.web`. All `/api/**` endpoints are au
 
 **Tests**: `cd backend && ./mvnw test`. Integration tests start a throwaway Postgres 16 in Docker (Testcontainers) and run with the `test` profile (`src/test/resources/application-test.yml`), so Docker must be running.
 
-**Scripts**: `./run.sh [args]` runs the backend with the `dev` profile. `./proxy.sh` runs nginx in front of the backend with the login rate limit. `./build.sh` runs frontend install + build and copies `frontend/dist/*` into `backend/src/main/resources/static/`. You can also run Maven from `backend/` and build/copy manually.
+**Scripts**: `./run.sh [args]` runs the backend with the `dev` profile. `./proxy.sh` runs nginx in front of the backend with the login rate limit. `./build.sh` runs frontend install + build and copies `frontend/dist/*` into `backend/src/main/resources/static/`. You can also run Maven from `backend/` and build/copy manually. `scripts/bench/run.sh java` runs the benchmark (see [benchmarks](benchmarks.md#running-it)).
 
 ---
 
@@ -299,6 +302,6 @@ flowchart LR
 ## Scale (Java-specific)
 
 - **Connection pooling**: HikariCP (default). Tune `maximum-pool-size` so (instances × pool size) &lt; Postgres `max_connections`. Use PgBouncer when many instances share the DB.
-- **Virtual threads**: Prefer virtual threads (Java 21+) for higher concurrency per instance before introducing WebFlux. Keep Spring MVC; enable virtual threads and align pool/thread usage.
+- **Virtual threads**: Prefer virtual threads (Java 21+) for higher concurrency per instance before introducing WebFlux. Keep Spring MVC; enable virtual threads and align pool/thread usage. The benchmark baseline uses platform threads; virtual threads are a later variant.
 - **Rate limiting**: At a reverse proxy, not in the app (see [decisions](decisions.md#project-decisions)).
 - **Input validation**: Bean Validation (JSR 380) on DTOs; `@Valid` on request bodies. Keep limits in sync with the schema: `@TodoTitle` allows 255 code points to match `VARCHAR(255)`.

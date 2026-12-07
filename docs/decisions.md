@@ -138,3 +138,18 @@ Made 2026-12-05, before any fixes. These shape both backends.
 | **5 logins a minute per IP, burst of 5** | A few typos go through at once; guessing slows to one try every 12 seconds. | Many IPs together get past it; per-account limits would have to live in the apps. |
 | **Host networking** | nginx sees each client's real IP. | Linux only. |
 | **429 as ProblemDetail** | The frontend shows "Too Many Requests", same as any other error. | None. |
+
+## Benchmark setup
+
+Made 2026-12-06 while building the bench (Phase 2).
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **Results aren't committed** | The numbers depend on the machine, so reviewers make their own runs. | No published numbers to check a run against. |
+| **Median of 3 rounds, run in turn** | One bad round (a stall, a busy browser) can't move a result. Running the rounds in turn means slow drift hits every cell evenly. | A full run takes about 72 minutes, not 24. |
+| **Backend, Postgres and k6 each pinned to their own cores** | They stop competing for CPU, so a busy backend can't slow down its own load generator. | The default split assumes 16 threads; other machines set three env vars. |
+| **Postgres on the host network**, not a published port | A published port sent every query through `docker-proxy`, which used 1.4 CPUs outside the pinned cores. Removing it raised update at 10 VUs from about 3,040 to 3,650 rps. | Linux only, and port 55432 must be free. The container trusts local connections, so the pool skips password checks when it connects (connection setup only, not timed). |
+| **An "Other CPU" column**, flagged at 1 CPU | Shows when other programs may have skewed a round. | It measures outside load; it doesn't prevent it. The 1 CPU line is a rule of thumb. |
+| **Fixed pool of 10, 200 Tomcat threads, no virtual threads** | Written out in `application-bench.yml` so Rust copies numbers, not Boot's defaults. | Not tuned. A different pool size might be faster for both backends. |
+| **Compare flags at 10%, and latency must also move 1 ms** | Small latencies swing by large percentages: at 1 VU, 0.5 ms is 25%. | A real change under 10% goes unflagged. |
+| **Path variables named explicitly** (`@PathVariable("id")`) | Spring 7.1.0 looks parameter names up lazily, with a race. The first concurrent calls to a handler could get a 500. | None. |

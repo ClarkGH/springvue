@@ -63,7 +63,7 @@ rust-backend/
 
 ## DB layer
 
-- Create a `PgPool` from `DATABASE_URL` with the same pool size and acquire timeout as Java's Hikari settings, check the schema exists, and inject the pool via `web::Data`.
+- Create a `PgPool` from `DATABASE_URL` with the same pool size and acquire timeout as Java's Hikari settings (`application-bench.yml`: 10 connections, all opened at startup, 5 s wait), check the schema exists, and inject the pool via `web::Data`.
 - **User**: “Find by username” query; used at login and, once per request, by the auth extractor.
 - **Todos**: every query takes the user id and filters on it in SQL (`AND user_id = $2`); no query loads a todo by id alone. Bound parameters only, never `format!`. Same query count as Java: create = count + insert, update = select + update, delete = one `DELETE … WHERE id = $1 AND user_id = $2`.
 - **Dev seed**: Only when `RUST_ENV=dev`: if no user `user` exists, insert one with `bcrypt::hash("password", 10)` and log that it did.
@@ -90,8 +90,11 @@ rust-backend/
 - **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes).
 - **Bad ids**: a non-numeric or overflowing `{id}` must be 400, like Java [VERIFY Actix's default for a failed `Path<i64>`].
 - **Body limit**: `JsonConfig` limit 16 KB → 413, before the token check like Java.
+- **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart.
 
 Errors are ProblemDetail bodies with exactly Java's keys and text (`{ "status", "title", "detail"? }`, `application/problem+json`): 400, 401, 404, 409, 413 as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text.
+
+URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path. Actix probably doesn't do this out of the box, so it goes on the parity list.
 
 ---
 

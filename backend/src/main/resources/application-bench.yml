@@ -1,0 +1,27 @@
+# Benchmark settings (Phase 2), written out so Rust can copy them exactly instead of matching
+# whatever Boot's defaults happen to be. Use with dev: --spring.profiles.active=dev,bench
+# Rust's benchmark config must mirror these values; change both together.
+
+server:
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 10
+    accept-count: 100
+
+spring:
+  # Baseline uses platform threads; virtual threads are a later variant.
+  threads:
+    virtual:
+      enabled: false
+  datasource:
+    hikari:
+      # A fixed pool of 10: no connections opened mid-run. A request waits at most 5 s for one,
+      # so overload shows up as errors instead of an ever-growing queue.
+      maximum-pool-size: 10
+      minimum-idle: 10
+      connection-timeout: 5000
+
+logging:
+  level:
+    root: WARN

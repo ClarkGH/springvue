@@ -2,6 +2,8 @@
 
 A review of the whole springvue codebase (Java backend, Vue frontend, config, scripts) done on 2026-11-24, before the Rust backend is built. It covers security findings, code smells, and architecture changes for the Java side, then the same lens applied ahead of time to the Rust plan.
 
+A [second review](#second-review-2026-12-06) on 2026-12-06 rechecked everything after the fixes.
+
 springvue is a proof of concept that isn't hosted anywhere. Severities are rated as if it were deployed, because that's the habit worth practicing.
 
 The choices made while fixing these, and what each one costs, are in [decisions.md](decisions.md).
@@ -263,6 +265,24 @@ Final Phase 1 check on 2026-12-06: the Java runtime classpath has 0 findings in 
 ### Scanner false positives
 
 `Cargo.lock` lists every optional dependency a crate *could* use, not only the ones that get built. After removing `sqlx-cli`, the scanner still flags `rsa` (sqlx's MySQL driver) and `libsqlite3-sys` (its SQLite driver), but `cargo tree -i rsa` shows neither is compiled. Use `cargo tree -i <crate>` to check before acting on a Rust finding.
+
+## Second review (2026-12-06)
+
+A second pass over the whole codebase after the Phase 1 fixes, before the benchmarks. It covered the code, the frontend, the scripts, the proxy, and the SQL, plus edge-case requests against a running app (bad methods, wrong content types, wrong JSON types, encoded paths).
+
+| # | Finding | Severity | Status |
+|---|---------|----------|--------|
+| R1 | Title trimming used a regex that slowed down quadratically on long runs of inner spaces: one 16 KB title cost 3.4 s of CPU, so a few logged-in clients could tie up every core | High | Fixed: trimming walks in from both ends; the same request now takes ~8 ms |
+| R2 | The dev server and the proxy listened on every network interface, while the dev profile's JWT secret and seeded login are public | Medium | Fixed: the dev profile and the proxy listen on `127.0.0.1` only |
+| R3 | JSON types are coerced: `{"title":5}` stores `"5"`, `{"completed":"true"}` sets `true`. Rust's serde rejects these with 400 | Low (parity) | Fixed: wrong types are a 400 with the same body as malformed JSON (`"detail":"Failed to read request"`). |
+| R4 | URLs the Spring Security firewall rejects (`%2e%2e`, `;`, `//`) get Boot's old error body, which echoes the path; `%2F` gets Tomcat's HTML page | Low (contract) | Fixed: firewall rejections and encoded `/` or `\` get the usual 400 ProblemDetail, without the path. Paths that climb above the root (`/%2e%2e/`) still get Tomcat's plain HTML 400, which shows no path or version; accepted. |
+| R5 | A token's `sub` is the username, so a deleted and re-created username would accept old tokens for 30 minutes. There's no sign-up, so it can't happen today | Low | Open |
+| R6 | The frontend's `apiFetch` attaches the token to absolute URLs too. Nothing calls it that way, and the CSP blocks other origins in the built app | Low | Open |
+| R7 | Client disconnects are logged as errors with a stack trace, which is noise under load | Low | Open |
+
+Also added for the benchmarks: a `bench` profile that writes out the pool size (10, fixed), connection wait (5 s), Tomcat threads (200), platform threads, and WARN logging, so Rust can copy exact values instead of matching Boot's defaults.
+
+What held up: no cross-user access path; error bodies match across Security, filters and MVC for real API errors (405 and 415 included); token checks (algorithm, issuer, audience, zero skew); equal login timing; the database role split.
 
 ## Sources
 

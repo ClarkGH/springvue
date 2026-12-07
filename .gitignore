@@ -54,6 +54,7 @@ __screenshots__/
 # Misc
 *.tsbuildinfo
 .eslintcache
+__pycache__/
 
 # Env / secrets (backend uses application-local.yml; frontend may use .env)
 .env

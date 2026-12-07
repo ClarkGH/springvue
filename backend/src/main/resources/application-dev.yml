@@ -1,6 +1,10 @@
 # Dev-only values. They're public on GitHub, so the app refuses this JWT secret
 # outside the dev profile (JwtService).
 
+# The dev secret and the seeded user/password are public, so never listen beyond this machine.
+server:
+  address: 127.0.0.1
+
 spring:
   datasource:
     password: springvue_app
