@@ -246,6 +246,21 @@ mod tests {
     }
 
     #[test]
+    fn env_example_loads_and_shares_javas_dev_secret() {
+        let vars: Vec<(&str, &str)> = include_str!("../.env.example")
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+            .filter_map(|line| line.split_once('='))
+            .collect();
+        let config = load_ok(&vars);
+        assert!(config.dev);
+        assert_eq!(config.jwt_secret, DEV_SECRET);
+
+        let without_dev: Vec<_> = vars.into_iter().filter(|(k, _)| *k != "RUST_ENV").collect();
+        assert_eq!(load(&without_dev).err(), Some(ConfigError::PublishedSecret));
+    }
+
+    #[test]
     fn messages_never_contain_the_secret() {
         let errors = [
             load(&[("DATABASE_URL", DB), ("APP_JWT_SECRET", DEV_SECRET)]),

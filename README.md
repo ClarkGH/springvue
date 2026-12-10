@@ -73,6 +73,9 @@ sudo -u postgres psql -d springvue -f backend/db/roles.sql
 - **Local file** (gitignored):  
   Copy `backend/src/main/resources/application-local.yml.example` to `application-local.yml`, fill in values, then run with `--spring.profiles.active=local` (e.g. `./run.sh -Dspring-boot.run.profiles=dev,local`).
 
+- **Rust** (gitignored `.env`):  
+  Copy `rust-backend/.env.example` to `rust-backend/.env`. It holds dev values only, with the same JWT secret as Java's dev profile so a token from one backend works on the other. Rust refuses that secret unless `RUST_ENV=dev`. Same variables as Java: `DATABASE_URL`, `APP_JWT_SECRET`, optional `APP_JWT_EXPIRATION_MS`.
+
 ### Build and run
 
 From the project root:
