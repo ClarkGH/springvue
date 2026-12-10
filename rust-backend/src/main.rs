@@ -1,5 +1,7 @@
 use actix_web::{get, App, HttpServer, Responder};
 
+mod config;
+
 #[get("/")]
 async fn hello() -> impl Responder {
     "Why hello there!"
