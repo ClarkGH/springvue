@@ -88,11 +88,11 @@ rust-backend/
   - `PUT /api/todos/:id` → body `{ title?, completed? }`; apply only provided fields; 400 if `title` is given but blank; 404 if not found or not owner.
   - `DELETE /api/todos/:id` → 204; 404 if not found or not owner.
 - **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes).
-- **Bad ids**: a non-numeric or overflowing `{id}` must be 400, like Java [VERIFY Actix's default for a failed `Path<i64>`].
+- **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java [VERIFY Actix's default for a failed `Path<i64>`; Rust needs a `PathConfig` error handler].
 - **Body limit**: `JsonConfig` limit 16 KB → 413, before the token check like Java.
 - **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart.
 
-Errors are ProblemDetail bodies with exactly Java's keys and text (`{ "status", "title", "detail"? }`, `application/problem+json`): 400, 401, 404, 409, 413 as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text.
+Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{ "detail"?, "status", "title" }`, `application/problem+json`): 400, 401, 404, 405 (with `Allow`), 409, 413 and 415 (with `Accept`) as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text. Unknown `/api` paths get a 404 without Java's Spring-specific detail. See [decisions](decisions.md#rust-backend).
 
 URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path. Actix probably doesn't do this out of the box, so it goes on the parity list.
 

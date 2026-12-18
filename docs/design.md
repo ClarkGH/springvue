@@ -107,7 +107,7 @@ All `/api/**` endpoints return JSON. The frontend ([`frontend/src/api/client.ts`
   - `GET /api/todos/:id` → single todo; **404** if not found or not owner.
   - `PUT /api/todos/:id` — body `{ "title"?, "completed"? }` (optional fields); **400** if `title` is given but blank; **404** if not found or not owner.
   - `DELETE /api/todos/:id` → **204 No Content**; **404** if not found or not owner.
-- **Errors**: `application/problem+json`: `{ "status", "title", "detail"? }`. Bodies over 16 KB → **413**.
+- **Errors**: `application/problem+json`: `{ "detail"?, "status", "title" }`. Bodies over 16 KB → **413**.
 
 Use **camelCase** in JSON (e.g. `createdAt`). Backends must implement this contract so the Vue app works unchanged.
 

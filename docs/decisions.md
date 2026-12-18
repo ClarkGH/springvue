@@ -153,3 +153,14 @@ Made 2026-12-06 while building the bench (Phase 2).
 | **Fixed pool of 10, 200 Tomcat threads, no virtual threads** | Written out in `application-bench.yml` so Rust copies numbers, not Boot's defaults. | Not tuned. A different pool size might be faster for both backends. |
 | **Compare flags at 10%, and latency must also move 1 ms** | Small latencies swing by large percentages: at 1 VU, 0.5 ms is 25%. | A real change under 10% goes unflagged. |
 | **Path variables named explicitly** (`@PathVariable("id")`) | Spring 7.1.0 looks parameter names up lazily, with a race. The first concurrent calls to a handler could get a 500. | None. |
+
+## Rust backend
+
+Made while building the Rust skeleton (Phase 3). Java's error bodies were checked with curl against the hardened jar on 2026-12-18.
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **Error bodies match Java byte for byte**, key order included (`detail`, `status`, `title`) | The frontend and the parity checks see the same responses from both backends. Spring MVC writes `detail` first; Java's hand-written 401 and 413 have no `detail`, so one key order covers both. | JSON clients don't care about key order; this only matters for exact comparisons. |
+| **415 and 405 copy Spring's text and headers** (`Accept` on 415, `Allow` on 405) | Same reasons. The 405's `Allow` list is written per route. | Each route's `Allow` list has to be kept in step with its methods by hand. |
+| **A bad `{id}` repeats the value**, like Spring (`Failed to convert 'id' with value: 'abc'`) | Matching Java beats a cleaner message. The body is JSON with `nosniff`, so a value like `<script>` isn't run. | Both backends echo part of the request back. Logs escape it, so it can't fake log lines. |
+| **Unknown `/api` paths: 404 with no `detail`** | Java's detail ("No static resource api/nope.") names Spring's static file handler, which Rust doesn't have. | One known difference, listed for the parity check. |
