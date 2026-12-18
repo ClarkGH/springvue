@@ -13,6 +13,7 @@ Implementation details for the Actix-web backend. See [General design](design.md
 | DB            | **sqlx**        | Async Postgres; runtime `query_as` to start, so builds need no live DB |
 | Migrations    | none            | Flyway (Java) owns the schema          |
 | JSON          | **serde**, **serde_json** | DTOs, request/response bodies |
+| Timestamps    | **time**        | `createdAt` as `OffsetDateTime`; picked over `chrono`, which RustSec lists as unmaintained |
 | JWT           | **jsonwebtoken**| HS512 sign/verify                      |
 | Passwords     | **bcrypt**      | Hash (seed), verify (login)            |
 | Config        | **dotenvy**     | Load `.env`                            |

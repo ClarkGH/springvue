@@ -1,0 +1,8 @@
+# Each ignore says why it can't reach us; reasons in docs/security-review.md. Recheck when Cargo.lock changes.
+[advisories]
+ignore = [
+    "RUSTSEC-2023-0071", # rsa: jsonwebtoken rust_crypto compiles it, we only sign and check HS512
+    "RUSTSEC-2026-0387", # crypto-bigint: same, only RSA/EC use it
+    "RUSTSEC-2026-0620", # curve25519-dalek: same, only EdDSA uses it
+    "RUSTSEC-2026-0459", # libsqlite3-sys: in Cargo.lock from sqlx, never compiled (postgres only)
+]

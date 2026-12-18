@@ -254,7 +254,7 @@ cargo install cargo-audit --version 0.23.0 --locked
 cargo audit
 ```
 
-It downloads the advisory list from GitHub and sends nothing about the project.
+It downloads the advisory list from GitHub and sends nothing about the project. Advisories checked and found not to affect us are listed in `rust-backend/.cargo/audit.toml` with their reason, so a clean run means nothing new was found. Recheck that list whenever `Cargo.lock` changes.
 
 ### Results
 
@@ -281,9 +281,11 @@ After the Phase 3 `Cargo.toml` fixes: 4 advisories and 1 warning. None affects c
 | `crypto-bigint` 0.5.5 | RUSTSEC-2026-0387 | the same, through `p256` (EC keys) | No, same reason |
 | `curve25519-dalek` 4.1.3 | RUSTSEC-2026-0620, AVX-512 arithmetic bug | the same, through `ed25519-dalek` (EdDSA keys) | No, same reason |
 | `libsqlite3-sys` 0.30.1 | RUSTSEC-2026-0459, medium | listed in `Cargo.lock` as sqlx's SQLite driver | No: never compiled (`cargo tree -i libsqlite3-sys` prints nothing) |
-| `chrono` 0.4.46 | RUSTSEC-2026-0543, unmaintained (warning, no bug) | `createdAt` timestamps, also used inside sqlx | No known bug. The `time` crate is the maintained alternative, and sqlx supports it |
+| `chrono` 0.4.46 | RUSTSEC-2026-0543, unmaintained (warning, no bug) | `createdAt` timestamps, also used inside sqlx | No known bug. Swapped for the maintained `time` crate the same day, before any code used it |
 
 The jsonwebtoken ones can't be removed with features: `rust_crypto` is one switch for every algorithm, and the other backend (`aws_lc_rs`) needs a C toolchain. The fixed versions need major upgrades of jsonwebtoken's dependencies.
+
+The four advisories are in the ignore list above. After the `time` swap, `cargo audit` exits clean.
 
 ### Scanner false positives
 

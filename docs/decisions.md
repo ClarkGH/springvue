@@ -24,6 +24,7 @@ Made 2026-12-05, before any fixes. These shape both backends.
 |----------|-----|------|
 | **Spring Boot 4.2**, not the latest 3.5 | 3.5's free support ended 2026-06-30. 4.2 is supported through 2027. | A major-version jump: renamed starters, and Flyway needs `spring-boot-starter-flyway` or migrations silently stop running. |
 | **jjwt 0.12.7**, not 0.13.0 | Latest of the line the code was written for; no API changes. | One more upgrade to do later. |
+| **Two Jackson versions**: 3 for Spring, 2 for jjwt | Spring Boot 4 uses Jackson 3, but jjwt only ships a Jackson 2 module (`jjwt-jackson`). Spring Boot still sets Jackson 2's version, so it gets patches, and the scan covers it. | One extra JSON library in the app. Drop it once jjwt supports Jackson 3. |
 | **Testcontainers** for tests, not the local database | Each run gets a fresh Postgres, so leftover dev data can't change results. | Tests need Docker running, and each test context takes a few seconds to start. |
 | **osv-scanner, pinned version, run through Docker** | One tool covers Maven, pnpm and Cargo. A pinned version means results only change when the dependencies do. | Maven has no lockfile, so the scanner only sees `pom.xml`'s direct dependencies. The full Java list is checked separately (see [Dependency scan](security-review.md#dependency-scan)). |
 
