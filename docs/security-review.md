@@ -217,7 +217,7 @@ The Rust backend is a hello-world stub, so there's nothing to fix yet. Every Jav
 - The `AuthUser` extractor checks the token, looks up the user (401 if missing), and yields a `UserId` newtype.
 - Every todo query function requires a `UserId` argument and puts `AND user_id = $2` in its SQL. No function can load a todo by id alone, so the compiler rules out cross-user access.
 - Bound parameters only (`query_as(...).bind(...)`). Never build SQL with `format!`.
-- Config comes from env vars, has no default secret, refuses the published dev secret outside dev, and requires at least 32 bytes.
+- Config comes from env vars, has no default secret, refuses the published dev secret outside dev, and requires at least 64 bytes (HS512's key size).
 - Dev seed user only when `RUST_ENV=dev`, with a loud log line.
 - `cargo audit` or `cargo deny` alongside the other scanners. `Cargo.lock` is already committed, which is right for a binary.
 
@@ -247,6 +247,15 @@ docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.7.1 scan source 
 
 The scanner reads `frontend/pnpm-lock.yaml` and `rust-backend/Cargo.lock` fully, but only the direct dependencies in `backend/pom.xml`, since Maven has no lockfile. The Java side was checked separately: every library on the resolved runtime classpath (`./mvnw dependency:list -DincludeScope=runtime`, 89 libraries) was looked up in the same database ([OSV](https://osv.dev)). It sends package names and versions to osv.dev, never code.
 
+Rust also gets `cargo audit`, which reads the RustSec database directly and flags unmaintained crates too. Install it once (pinned, like the scanner above), then run it from `rust-backend/`:
+
+```bash
+cargo install cargo-audit --version 0.23.0 --locked
+cargo audit
+```
+
+It downloads the advisory list from GitHub and sends nothing about the project.
+
 ### Results
 
 | Area | Found | What it means | Fix |
@@ -261,6 +270,20 @@ The scanner reads `frontend/pnpm-lock.yaml` and `rust-backend/Cargo.lock` fully,
 Rescan on 2026-12-06 after `pnpm update`: the frontend has 0 findings. Rust has 61, two more than above, because new advisories were published since; Phase 3 handles them.
 
 Final Phase 1 check on 2026-12-06: the Java runtime classpath has 0 findings in 94 libraries; every case in the [test matrix](#architecture-changes-for-java) has a passing Java test; login takes ~72 ms for known and unknown usernames alike.
+
+### Rust with `cargo audit` (2026-12-18)
+
+After the Phase 3 `Cargo.toml` fixes: 4 advisories and 1 warning. None affects code the server runs.
+
+| Crate | Advisory | Why it's there | Affects us? |
+|-------|----------|----------------|-------------|
+| `rsa` 0.9.10 | RUSTSEC-2023-0071, timing side channel (Marvin), medium | jsonwebtoken's `rust_crypto` feature turns on RSA, EC and EdDSA together | No: Rust signs and checks tokens with HS512 (HMAC) only; the Phase 5 auth refuses any other algorithm before checking a signature |
+| `crypto-bigint` 0.5.5 | RUSTSEC-2026-0387 | the same, through `p256` (EC keys) | No, same reason |
+| `curve25519-dalek` 4.1.3 | RUSTSEC-2026-0620, AVX-512 arithmetic bug | the same, through `ed25519-dalek` (EdDSA keys) | No, same reason |
+| `libsqlite3-sys` 0.30.1 | RUSTSEC-2026-0459, medium | listed in `Cargo.lock` as sqlx's SQLite driver | No: never compiled (`cargo tree -i libsqlite3-sys` prints nothing) |
+| `chrono` 0.4.46 | RUSTSEC-2026-0543, unmaintained (warning, no bug) | `createdAt` timestamps, also used inside sqlx | No known bug. The `time` crate is the maintained alternative, and sqlx supports it |
+
+The jsonwebtoken ones can't be removed with features: `rust_crypto` is one switch for every algorithm, and the other backend (`aws_lc_rs`) needs a C toolchain. The fixed versions need major upgrades of jsonwebtoken's dependencies.
 
 ### Scanner false positives
 
