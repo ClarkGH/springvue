@@ -22,6 +22,7 @@ pub enum AppError {
     TodoLimit,
     TooLarge,
     UnsupportedMediaType(String),
+    BadContentType,
     Internal(String),
 }
 
@@ -47,7 +48,7 @@ impl AppError {
             AppError::MethodNotAllowed { .. } => "Method Not Allowed",
             AppError::TodoLimit => "Conflict",
             AppError::TooLarge => "Content Too Large",
-            AppError::UnsupportedMediaType(_) => "Unsupported Media Type",
+            AppError::UnsupportedMediaType(_) | AppError::BadContentType => "Unsupported Media Type",
             AppError::Internal(_) => "Internal Server Error",
         }
     }
@@ -64,6 +65,7 @@ impl AppError {
             AppError::UnsupportedMediaType(content_type) => {
                 Some(format!("Content-Type '{content_type}' is not supported."))
             }
+            AppError::BadContentType => Some("Could not parse Content-Type.".into()),
             AppError::BadRequest
             | AppError::Unauthorized
             | AppError::NotFound
@@ -99,7 +101,9 @@ impl ResponseError for AppError {
             AppError::MethodNotAllowed { .. } => StatusCode::METHOD_NOT_ALLOWED,
             AppError::TodoLimit => StatusCode::CONFLICT,
             AppError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            AppError::UnsupportedMediaType(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            AppError::UnsupportedMediaType(_) | AppError::BadContentType => {
+                StatusCode::UNSUPPORTED_MEDIA_TYPE
+            }
             AppError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -116,7 +120,7 @@ impl ResponseError for AppError {
             AppError::MethodNotAllowed { allow, .. } => {
                 response.insert_header((ALLOW, *allow));
             }
-            AppError::UnsupportedMediaType(_) => {
+            AppError::UnsupportedMediaType(_) | AppError::BadContentType => {
                 response.insert_header((ACCEPT, "application/json, application/*+json"));
             }
             _ => {}
@@ -185,6 +189,11 @@ mod tests {
                 AppError::UnsupportedMediaType("text/plain;charset=UTF-8".into()),
                 415,
                 r#"{"detail":"Content-Type 'text/plain;charset=UTF-8' is not supported.","status":415,"title":"Unsupported Media Type"}"#,
+            ),
+            (
+                AppError::BadContentType,
+                415,
+                r#"{"detail":"Could not parse Content-Type.","status":415,"title":"Unsupported Media Type"}"#,
             ),
             (
                 AppError::Internal("x".into()),

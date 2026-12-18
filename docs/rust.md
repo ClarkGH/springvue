@@ -9,13 +9,14 @@ Implementation details for the Actix-web backend. See [General design](design.md
 | Concern       | Crate           | Notes                                  |
 |---------------|-----------------|----------------------------------------|
 | HTTP server   | **actix-web**   | Extractor-based handlers, middleware   |
-| Async runtime | **tokio**       | `rt-multi-thread` + `macros`           |
+| Async runtime | tokio, through actix-web | Actix starts its own runtime; no direct `tokio` dependency |
 | DB            | **sqlx**        | Async Postgres; runtime `query_as` to start, so builds need no live DB |
 | Migrations    | none            | Flyway (Java) owns the schema          |
 | JSON          | **serde**, **serde_json** | DTOs, request/response bodies |
 | JWT           | **jsonwebtoken**| HS512 sign/verify                      |
 | Passwords     | **bcrypt**      | Hash (seed), verify (login)            |
 | Config        | **dotenvy**     | Load `.env`                            |
+| Logging       | **log**, **env_logger** | `RUST_LOG` sets the level; `info` by default |
 
 ---
 
@@ -89,18 +90,33 @@ rust-backend/
   - `DELETE /api/todos/:id` → 204; 404 if not found or not owner.
 - **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes).
 - **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java [VERIFY Actix's default for a failed `Path<i64>`; Rust needs a `PathConfig` error handler].
-- **Body limit**: `JsonConfig` limit 16 KB → 413, before the token check like Java.
+- **Body limit**: 16 KB → 413. `JsonConfig` enforces it now; Java checks size before the token, so Phase 5 adds a size-check middleware outside auth.
 - **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart.
+
+## Errors
 
 Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{ "detail"?, "status", "title" }`, `application/problem+json`): 400, 401, 404, 405 (with `Allow`), 409, 413 and 415 (with `Accept`) as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text. Unknown `/api` paths get a 404 without Java's Spring-specific detail. See [decisions](decisions.md#rust-backend).
 
 URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path. Actix probably doesn't do this out of the box, so it goes on the parity list.
+
+**Wrong Content-Type (415).** Spring echoes the type back in its own format, so Rust rebuilds it (`spring_content_type` in `main.rs`). Rules found by sending Java about 30 types on 2026-12-18:
+
+| Request's `Content-Type` | Echoed as |
+|---|---|
+| missing, empty or blank | `application/octet-stream` (nothing added) |
+| `TEXT/PLAIN` | `text/plain;charset=UTF-8`: type lowercased, `;charset=UTF-8` added when there's no charset |
+| `text/plain; Charset=Latin1; q=1` | `text/plain;Charset=Latin1;q=1`: parameters keep their case and order, spaces dropped |
+| `garbage`, `text/`, `a/b/c`, a space in the type, a parameter without `=` or value, an unclosed quote, non-ASCII | not echoed: `"detail":"Could not parse Content-Type."` |
+
+Both kinds of 415 carry `Accept: application/json, application/*+json`. Accepted as JSON: `application/json` and `application/*+json`, any parameters. Actix also accepts `text/json` and `text/foo+json`, which Spring rejects: a known difference until a custom extractor closes it.
 
 ---
 
 ## Config
 
 - **dotenvy**: Load `.env`. Use `DATABASE_URL`, `APP_JWT_SECRET`, `APP_JWT_EXPIRATION_MS`, optional `RUST_ENV=dev`. Provide `.env.example` with dev values, clearly marked as dev only, and document it in README.
+- **Startup**: a missing `.env` is fine (real env vars win). A broken `.env`, or any config error, logs one line and exits with code 1. The `.env` error leaves out the line's text, since that line may hold the secret.
+- **Bind**: `127.0.0.1:8081`, so Rust runs next to Java's 8080 and only this machine can connect.
 
 ---
 
