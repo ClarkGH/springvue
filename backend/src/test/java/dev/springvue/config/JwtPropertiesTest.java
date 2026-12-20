@@ -46,6 +46,32 @@ class JwtPropertiesTest {
     }
 
     @Test
+    void zeroLifetimeStopsStartup() {
+        runner.withPropertyValues("app.jwt.secret=" + "a".repeat(64), "app.jwt.expiration-ms=0")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure().rootCause().hasMessageContaining("APP_JWT_EXPIRATION_MS"));
+    }
+
+    @Test
+    void negativeLifetimeStopsStartup() {
+        runner.withPropertyValues("app.jwt.secret=" + "a".repeat(64), "app.jwt.expiration-ms=-1")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void nonNumericLifetimeStopsStartup() {
+        runner.withPropertyValues("app.jwt.secret=" + "a".repeat(64), "app.jwt.expiration-ms=30m")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void blankLifetimeStopsStartup() {
+        runner.withPropertyValues("app.jwt.secret=" + "a".repeat(64), "app.jwt.expiration-ms=")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
     void validSecretBindsWithThirtyMinuteDefault() {
         runner.withPropertyValues("app.jwt.secret=" + "a".repeat(64))
                 .run(context -> {

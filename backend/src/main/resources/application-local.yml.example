@@ -21,4 +21,4 @@ spring:
 app:
   jwt:
     secret: your-min-32-byte-secret-for-hs256-at-least-256-bits-recommended
-    expiration-ms: 86400000
+    expiration-ms: 1800000

@@ -2,6 +2,7 @@ package dev.springvue.config;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
@@ -13,6 +14,8 @@ import java.nio.charset.StandardCharsets;
 public record JwtProperties(
         @NotBlank(message = "is missing: set APP_JWT_SECRET, or run with the dev profile")
         String secret,
+        // 0 or less would issue tokens that are already expired. Rust refuses the same values.
+        @Positive(message = "must be a whole number of milliseconds above 0 (APP_JWT_EXPIRATION_MS)")
         @DefaultValue("1800000") long expirationMs) {
 
     public static final int MIN_SECRET_BYTES = 64;
