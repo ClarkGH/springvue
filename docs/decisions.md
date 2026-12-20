@@ -40,7 +40,7 @@ Made 2026-12-05, before any fixes. These shape both backends.
 
 | Decision | Why | Cost |
 |----------|-----|------|
-| **`HttpStatusEntryPoint(UNAUTHORIZED)`** | One line; the frontend can tell "log in again" (401) from "not allowed" (403). | No `WWW-Authenticate: Bearer` header, which the HTTP spec expects on a 401. Rust must match. (The body became a ProblemDetail in the validation step.) |
+| **401 from the entry point, through `ProblemWriter`** | A few lines; the frontend can tell "log in again" (401) from "not allowed" (403). | No `WWW-Authenticate: Bearer` header, which the HTTP spec expects on a 401. Rust must match. (The body became a ProblemDetail in the validation step.) |
 
 ### Tokens and the auth filter (S7)
 

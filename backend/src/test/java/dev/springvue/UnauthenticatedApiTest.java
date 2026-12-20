@@ -20,6 +20,7 @@ import java.util.Date;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,6 +46,19 @@ class UnauthenticatedApiTest {
                 get("/api/todos/1"),
                 put("/api/todos/1").contentType(MediaType.APPLICATION_JSON).content("{\"completed\":true}"),
                 delete("/api/todos/1"),
+        };
+        for (RequestBuilder request : requests) {
+            mvc.perform(request).andExpect(status().isUnauthorized());
+        }
+    }
+
+    // Auth runs before routing, so these never reach 404, 405 or 415. Rust's auth middleware relies on that order.
+    @Test
+    void routingErrorsWithoutATokenGet401() throws Exception {
+        RequestBuilder[] requests = {
+                get("/api/nope"),
+                patch("/api/todos/1").contentType(MediaType.APPLICATION_JSON).content("{}"),
+                post("/api/todos").contentType(MediaType.TEXT_PLAIN).content("x"),
         };
         for (RequestBuilder request : requests) {
             mvc.perform(request).andExpect(status().isUnauthorized());
