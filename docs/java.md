@@ -117,7 +117,7 @@ REST controllers and DTOs in `dev.springvue.web`. All `/api/**` endpoints are au
 
 ### Errors
 
-- **ApiExceptionHandler** (`web/error/ApiExceptionHandler.java`): `@RestControllerAdvice` that turns every controller error into a ProblemDetail (`{ "status", "title", "detail"? }`): validation, bad JSON, bad ids, 404, 409. Anything unexpected is a 500 with no details in the body; the details go to the log.
+- **ApiExceptionHandler** (`web/error/ApiExceptionHandler.java`): `@RestControllerAdvice` that turns every controller error into a ProblemDetail (`{ "status", "title", "detail"? }`): validation, bad JSON, bad ids, 404 (an edit that loses to a delete included), 409. Anything unexpected is a 500 with no details in the body; the details go to the log.
 - **ProblemWriter** (`web/error/ProblemWriter.java`): writes the same body for errors sent before Spring MVC runs (Spring Security's 401, the size filter's 413).
 - **BodySizeLimitFilter** (`web/error/BodySizeLimitFilter.java`): request bodies over 16 KB on `/api` get 413, including chunked bodies that arrive without a length. Runs before Spring Security.
 - **JacksonConfig** (`config/JacksonConfig.java`): wrong JSON types are a 400, not coerced. Jackson would turn `{"title":5}` into `"5"` and `{"completed":"true"}` into `true`; Rust's serde refuses both, so Java does too.
@@ -280,8 +280,10 @@ The user lookup is the same on every authenticated request. Rust must match thes
 | `GET /api/todos` | 2: user, list |
 | `GET /api/todos/{id}` | 2: user, find by id and user |
 | `POST /api/todos` | 3: user, count, insert |
-| `PUT /api/todos/{id}` | 3: user, find by id and user, update |
+| `PUT /api/todos/{id}` | 3: user, find by id and user, update. Only 2 if nothing changes (`{}` or the same values): Hibernate skips the update |
 | `DELETE /api/todos/{id}` | 2: user, one `DELETE … WHERE id AND user_id` |
+
+Every todo request also runs in a transaction, which adds a `BEGIN` and a `COMMIT` around its todo queries (`BEGIN READ ONLY` for the two `GET`s). The user lookup runs before it, outside the transaction. Rust must do the same, or it would do less database work per request.
 
 ### Startup checks
 

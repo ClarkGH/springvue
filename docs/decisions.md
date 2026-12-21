@@ -88,9 +88,10 @@ Made 2026-12-05, before any fixes. These shape both backends.
 | Decision | Why | Cost |
 |----------|-----|------|
 | **`TodoRepository` is a bare Spring Data `Repository`**, not a `JpaRepository` | `JpaRepository` brings `findById`, `deleteById` and `findAll`, which ignore the owner. Without them, an unscoped query can't be written by accident. A test fails if one is added. | Every query the app needs has to be declared by hand. |
-| **Every todo query takes the user id**, and the SQL filters on it | Ownership is part of the query, not a check after loading, so forgetting the check isn't possible. | None. |
+| **Every todo query takes the user id**, and the SQL filters on it | Ownership is part of the query, not a check after loading, so forgetting the check isn't possible. | One exception: Hibernate's `UPDATE` filters on the todo's id only. The load just before it, in the same transaction, has already checked the owner. |
 | **Delete is one SQL statement** (`DELETE … WHERE id = ? AND user_id = ?`) | Spring's derived `deleteBy…` would load the row first, adding a query. | Hand-written JPQL. |
 | **Update loads the todo, then saves it** (two queries) | Partial updates (title or completed or both) are simplest this way, and JPA can't return the updated row from one statement. | Two queries per update, so Rust must do the same to keep the comparison fair. Two edits at the same moment can still overwrite each other (no `@Version` yet). |
+| **An edit that loses to a delete is a 404** | The todo is gone by the time the edit saves, so "not found" is the honest answer. It used to be a 500. | If `@Version` is added later, the same exception will also mean "edited by someone else" and needs its own answer (409). |
 | **`TodoService` owns the logic** (scoping, trimming, transactions); controllers only translate HTTP | One place to read the rules, and the controllers can't reach the repository. | One more class between the controller and the database. |
 | **A missing todo is a `TodoNotFoundException`**, mapped to 404 in the error handler | The service doesn't need to know about HTTP. | The handler needs an explicit mapping, or the catch-all would turn it into a 500. |
 

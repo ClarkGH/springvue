@@ -102,7 +102,7 @@ Those runs were on a developer's desktop with other programs open, so an isolate
 
 ## Stipulations
 
-- **No special-case optimizations for the benchmark**: Both backends should behave as in production (same validation, same DB queries, same auth checks). No “benchmark mode” that skips logic.
+- **No special-case optimizations for the benchmark**: Both backends should behave as in production (same validation, same DB queries and transactions, same auth checks). No “benchmark mode” that skips logic.
 - **Connection pooling**: Use production-like pool sizes. Document pool size and Postgres `max_connections` so runs don’t hide pool exhaustion or connection storms.
 - **Secrets and config**: Use the same JWT secret and DB credentials for both; avoid config differences that could affect performance (e.g. unnecessarily verbose logging only in one backend).
 

@@ -10,13 +10,21 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -41,6 +49,12 @@ class OwnershipTest {
 
     @Autowired
     private PasswordEncoder encoder;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate transaction;
 
     private String alice;
     private String bob;
@@ -81,6 +95,25 @@ class OwnershipTest {
         mvc.perform(as(alice, delete("/api/todos/" + aliceTodo))).andExpect(status().isNoContent());
         mvc.perform(as(alice, delete("/api/todos/" + aliceTodo))).andExpect(status().isNotFound());
         mvc.perform(as(alice, get("/api/todos/" + aliceTodo))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void editThatLosesToADeleteIs404() throws Exception {
+        Callable<ResultActions> edit = () -> mvc.perform(as(alice, put("/api/todos/" + aliceTodo))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"completed\":true}"));
+        FutureTask<ResultActions> pendingEdit = new FutureTask<>(edit);
+
+        // The uncommitted delete holds the row, so the edit loads the todo and then waits on its UPDATE.
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("delete from todos where id = ?", aliceTodo);
+            new Thread(pendingEdit).start();
+            await().atMost(Duration.ofSeconds(10)).until(() ->
+                    jdbc.queryForObject("select count(*) from pg_locks where not granted", Long.class) > 0);
+        });
+
+        pendingEdit.get(10, TimeUnit.SECONDS)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Not Found"));
     }
 
     private MockHttpServletRequestBuilder as(String token, MockHttpServletRequestBuilder request) {

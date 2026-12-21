@@ -67,7 +67,8 @@ rust-backend/
 
 - Create a `PgPool` from `DATABASE_URL` with the same pool size and acquire timeout as Java's Hikari settings (`application-bench.yml`: 10 connections, all opened at startup, 5 s wait), check the schema exists, and inject the pool via `web::Data`.
 - **User**: “Find by username” query; used at login and, once per request, by the auth extractor.
-- **Todos**: every query takes the user id and filters on it in SQL (`AND user_id = $2`); no query loads a todo by id alone. Bound parameters only, never `format!`. Same query count as Java: create = count + insert, update = select + update, delete = one `DELETE … WHERE id = $1 AND user_id = $2`.
+- **Todos**: every query takes the user id and filters on it in SQL (`AND user_id = $2`); no query loads a todo by id alone. Bound parameters only, never `format!`. Same query count as Java: create = count + insert, update = select + update, delete = one `DELETE … WHERE id = $1 AND user_id = $2`. An update that changes nothing skips the `UPDATE`, like Hibernate; an `UPDATE` that hits 0 rows means the todo was just deleted, so 404.
+- **Transactions**: the same as Java, so both do the same database work: `BEGIN`/`COMMIT` around every request's todo queries, read-only for list and get, with the user lookup outside. Read-only ones start with `pool.begin_with("BEGIN READ ONLY")` (in sqlx 0.8.6). sqlx waits for Postgres to answer `BEGIN` before it sends the first query, so that's one extra round trip per request; Java's driver is believed to send the two together [VERIFY before the comparison runs].
 - **Dev seed**: Only when `RUST_ENV=dev`: if no user `user` exists, insert one with `bcrypt::hash("password", 10)` and log that it did.
 
 ---
