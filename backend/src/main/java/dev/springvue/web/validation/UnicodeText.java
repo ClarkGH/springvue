@@ -33,6 +33,11 @@ public final class UnicodeText {
         return text.indexOf('\0') >= 0;
     }
 
+    /** Half of a two-char character, such as a cut-off emoji. JSON escapes can carry one; UTF-8 can't. */
+    public static boolean containsUnpairedSurrogate(String text) {
+        return text.codePoints().anyMatch(c -> c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE);
+    }
+
     public static int codePoints(String text) {
         return text.codePointCount(0, text.length());
     }

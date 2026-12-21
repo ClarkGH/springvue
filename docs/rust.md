@@ -89,10 +89,12 @@ rust-backend/
   - `GET /api/todos/:id` → 404 if not found or not owner.
   - `PUT /api/todos/:id` → body `{ title?, completed? }`; apply only provided fields; 400 if `title` is given but blank; 404 if not found or not owner.
   - `DELETE /api/todos/:id` → 204; 404 if not found or not owner.
-- **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes). 400 if the title contains a NUL (`'\0'`), which Postgres can't store.
+- **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes). 400 if the title contains a NUL (`'\0'`), which Postgres can't store. Half a surrogate pair (`\ud800`) needs no check here: `serde_json` already refuses it.
+- **`createdAt`**: cut the time to microseconds before saving, like Java. Postgres stores no more than that, so otherwise the 201 and later reads differ.
+- **Order of checks**: the id first, then the body, then whether the todo exists. `PUT /api/todos/abc` with a broken body reports the id; a bad title on a missing todo is a 400, not a 404.
 - **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java [VERIFY Actix's default for a failed `Path<i64>`; Rust needs a `PathConfig` error handler].
 - **Body limit**: 16 KB → 413. `JsonConfig` enforces it now; Java checks size before the token, so Phase 5 adds a size-check middleware outside auth.
-- **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart.
+- **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart. Serde also accepts a JSON array for a struct, so `["milk"]` would create a todo; Java answers 400 "Failed to read request", so Rust has to refuse anything that isn't a JSON object.
 
 ## Errors
 

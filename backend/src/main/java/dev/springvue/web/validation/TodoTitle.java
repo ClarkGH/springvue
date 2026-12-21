@@ -22,7 +22,7 @@ public @interface TodoTitle {
     /** False for PUT, where a missing title means "leave it as is". */
     boolean required() default true;
 
-    String message() default "must be 1 to 255 characters, not counting leading or trailing spaces, with no NUL";
+    String message() default "must be 1 to 255 characters, not counting leading or trailing spaces, with no NUL or broken characters";
 
     Class<?>[] groups() default {};
 

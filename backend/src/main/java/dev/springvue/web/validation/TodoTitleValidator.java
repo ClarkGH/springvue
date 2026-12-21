@@ -17,8 +17,8 @@ public class TodoTitleValidator implements ConstraintValidator<TodoTitle, String
         if (title == null) {
             return !required;
         }
-        // Postgres text can't store NUL, so saving it would fail with a 500.
-        if (UnicodeText.containsNul(title)) {
+        // Postgres can't store either: a NUL fails with a 500, half a surrogate pair silently becomes "?".
+        if (UnicodeText.containsNul(title) || UnicodeText.containsUnpairedSurrogate(title)) {
             return false;
         }
         int length = UnicodeText.codePoints(UnicodeText.trim(title));

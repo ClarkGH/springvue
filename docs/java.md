@@ -73,8 +73,8 @@ Re-run `backend/db/roles.sql` (README → Database). On next app start, Flyway r
 
 JPA entities in `dev.springvue.entity` map to the tables defined by Flyway. Schema is the source of truth.
 
-- **User** (`entity/User.java`): table `users`. Fields: `id` (PK, identity), `username` (unique, non-null), `passwordHash` (non-null), `createdAt` (non-null, updatable = false). `@PrePersist` sets `createdAt` to `Instant.now()`.
-- **Todo** (`entity/Todo.java`): table `todos`. Fields: `id` (PK, identity), `title` (non-null), `completed` (non-null, default false), `createdAt` (non-null, updatable = false), `userId` (non-null, column `user_id`). `@PrePersist` sets `createdAt` to `Instant.now()`.
+- **User** (`entity/User.java`): table `users`. Fields: `id` (PK, identity), `username` (unique, non-null), `passwordHash` (non-null), `createdAt` (non-null, updatable = false). `@PrePersist` sets `createdAt` to the current time, cut to microseconds like Postgres stores it.
+- **Todo** (`entity/Todo.java`): table `todos`. Fields: `id` (PK, identity), `title` (non-null), `completed` (non-null, default false), `createdAt` (non-null, updatable = false), `userId` (non-null, column `user_id`). `@PrePersist` sets `createdAt` to the current time, cut to microseconds like Postgres stores it.
 
 ---
 
@@ -304,4 +304,4 @@ flowchart LR
 - **Connection pooling**: HikariCP (default). Tune `maximum-pool-size` so (instances × pool size) &lt; Postgres `max_connections`. Use PgBouncer when many instances share the DB.
 - **Virtual threads**: Prefer virtual threads (Java 21+) for higher concurrency per instance before introducing WebFlux. Keep Spring MVC; enable virtual threads and align pool/thread usage. The benchmark baseline uses platform threads; virtual threads are a later variant.
 - **Rate limiting**: At a reverse proxy, not in the app (see [decisions](decisions.md#project-decisions)).
-- **Input validation**: Bean Validation (JSR 380) on DTOs; `@Valid` on request bodies. Keep limits in sync with the schema: `@TodoTitle` allows 255 code points to match `VARCHAR(255)`. Usernames and titles can't contain a NUL, which Postgres can't store.
+- **Input validation**: Bean Validation (JSR 380) on DTOs; `@Valid` on request bodies. Keep limits in sync with the schema: `@TodoTitle` allows 255 code points to match `VARCHAR(255)`. Usernames and titles can't contain a NUL, which Postgres can't store, and titles can't contain half a surrogate pair.

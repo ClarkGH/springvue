@@ -84,6 +84,30 @@ class ValidationTest {
     }
 
     @Test
+    void halfASurrogatePairInTitleIs400() throws Exception {
+        expectProblem(createTodo("a\\ud800b"), 400);
+        expectProblem(createTodo("\\ude00\\ud83d"), 400);
+        createTodo("\\ud83d\\ude00").andExpect(status().isCreated()).andExpect(jsonPath("$.title").value("😀"));
+    }
+
+    @Test
+    void createdAtIsTheSameWhenReadBack() throws Exception {
+        String created = createTodo("milk").andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+
+        mvc.perform(auth(get("/api/todos/" + JsonPath.<Number>read(created, "$.id"))))
+                .andExpect(jsonPath("$.createdAt").value(JsonPath.<String>read(created, "$.createdAt")));
+    }
+
+    // Rust copies these texts, so a Spring upgrade that changes one has to fail here.
+    @Test
+    void errorDetailsKeepTheTextRustCopies() throws Exception {
+        expectProblem(createTodo(" "), 400).andExpect(jsonPath("$.detail").value("Invalid request content."));
+        expectProblem(send(post("/api/todos"), "{"), 400).andExpect(jsonPath("$.detail").value("Failed to read request"));
+        expectProblem(mvc.perform(auth(get("/api/todos/abc"))), 400)
+                .andExpect(jsonPath("$.detail").value("Failed to convert 'id' with value: 'abc'"));
+    }
+
+    @Test
     void blankPutTitleIs400NotIgnored() throws Exception {
         long id = createdId("keep me");
         expectProblem(send(put("/api/todos/" + id), "{\"title\":\" \"}"), 400);

@@ -2,6 +2,7 @@ package dev.springvue.entity;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 @Entity
 @Table(name = "users")
@@ -22,7 +23,8 @@ public class User {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = Instant.now();
+        // Postgres keeps microseconds; without this the create response and later reads differ.
+        createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     public Long getId() {
