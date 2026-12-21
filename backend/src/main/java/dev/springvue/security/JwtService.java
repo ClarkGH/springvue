@@ -72,6 +72,10 @@ public class JwtService {
         if (!ALGORITHM.equals(jws.getHeader().getAlgorithm())) {
             throw new UnsupportedJwtException("Unexpected algorithm " + jws.getHeader().getAlgorithm());
         }
+        // jjwt only checks exp when it's present; without this, a token missing it never expires.
+        if (jws.getPayload().getExpiration() == null) {
+            throw new UnsupportedJwtException("Token has no expiration");
+        }
         String subject = jws.getPayload().getSubject();
         if (subject == null || subject.isBlank()) {
             throw new UnsupportedJwtException("Token has no subject");

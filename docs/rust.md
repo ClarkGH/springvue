@@ -75,7 +75,7 @@ rust-backend/
 ## Auth
 
 - **Login** (`POST /api/auth/login`): Parse `{ username, password }`. 400 if missing/blank or the password is over 72 bytes. Look up the user; `bcrypt::verify` against the user's hash, or a dummy hash made at startup if the user doesn't exist, inside `web::block`; 401 if not found or mismatch. Issue JWT (`sub` = username, `iat`, `exp`, `iss` = `springvue`, `aud` = `springvue-api`) via `jsonwebtoken`, return `{ token, username }`.
-- **JWT**: HS512 only, same claims as Java `JwtService`. Use `APP_JWT_SECRET` (min 64 bytes), `APP_JWT_EXPIRATION_MS` (default 1800000), `leeway = 0`; require `exp`, `sub`, `iss`, `aud`. Always fail startup if the secret is missing or short, and outside `RUST_ENV=dev` if it's one of the published secrets.
+- **JWT**: HS512 only, same claims as Java `JwtService`. Use `APP_JWT_SECRET` (min 64 bytes), `APP_JWT_EXPIRATION_MS` (default 1800000), `leeway = 0`, `validate_nbf = true` (off by default; Java refuses a future `nbf`); require `exp`, `sub`, `iss`, `aud`. Always fail startup if the secret is missing or short, and outside `RUST_ENV=dev` if it's one of the published secrets.
 - **Extractor** (`AuthUser`, `FromRequest`): reads `Authorization: Bearer <token>` (case-sensitive `Bearer`, like Java), validates the JWT, looks up the user (401 if they no longer exist), and yields the user id. Handlers never see the token. Never log the `Authorization` header or request bodies.
 
 ---

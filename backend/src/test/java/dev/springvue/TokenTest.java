@@ -88,6 +88,24 @@ class TokenTest {
     }
 
     @Test
+    void tokenWithoutExpirationIsRejected() throws Exception {
+        String noExpiration = Jwts.builder()
+                .issuer(JwtService.ISSUER)
+                .audience().add(JwtService.AUDIENCE).and()
+                .subject(newUser().getUsername())
+                .signWith(key(), Jwts.SIG.HS512)
+                .compact();
+        expectStatus(noExpiration, 401);
+    }
+
+    @Test
+    void tokenSignedWithAnotherSecretIsRejected() throws Exception {
+        SecretKey otherKey = Keys.hmacShaKeyFor("x".repeat(JwtProperties.MIN_SECRET_BYTES).getBytes(StandardCharsets.UTF_8));
+        String forged = token(newUser().getUsername(), Jwts.SIG.HS512).signWith(otherKey, Jwts.SIG.HS512).compact();
+        expectStatus(forged, 401);
+    }
+
+    @Test
     void wrongIssuerIsRejected() throws Exception {
         expectStatus(token(newUser().getUsername(), Jwts.SIG.HS512).issuer("someone-else").compact(), 401);
     }
