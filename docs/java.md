@@ -304,4 +304,4 @@ flowchart LR
 - **Connection pooling**: HikariCP (default). Tune `maximum-pool-size` so (instances × pool size) &lt; Postgres `max_connections`. Use PgBouncer when many instances share the DB.
 - **Virtual threads**: Prefer virtual threads (Java 21+) for higher concurrency per instance before introducing WebFlux. Keep Spring MVC; enable virtual threads and align pool/thread usage. The benchmark baseline uses platform threads; virtual threads are a later variant.
 - **Rate limiting**: At a reverse proxy, not in the app (see [decisions](decisions.md#project-decisions)).
-- **Input validation**: Bean Validation (JSR 380) on DTOs; `@Valid` on request bodies. Keep limits in sync with the schema: `@TodoTitle` allows 255 code points to match `VARCHAR(255)`.
+- **Input validation**: Bean Validation (JSR 380) on DTOs; `@Valid` on request bodies. Keep limits in sync with the schema: `@TodoTitle` allows 255 code points to match `VARCHAR(255)`. Usernames and titles can't contain a NUL, which Postgres can't store.

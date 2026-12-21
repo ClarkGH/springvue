@@ -199,7 +199,7 @@ The Rust backend is a hello-world stub, so there's nothing to fix yet. Every Jav
 ### Problems specific to Rust and Actix
 
 - **bcrypt blocks the async runtime.** A bcrypt check takes ~80 ms of CPU. Called directly in an async handler, it stalls that Actix worker and every request queued on it. Run it with `web::block` (or `tokio::task::spawn_blocking`). This also matters for the benchmarks: without it, Rust login numbers would measure a mistake, not the language.
-- **The 72-byte bcrypt limit.** Check what the `bcrypt` crate does with longer passwords [VERIFY: truncate or error, for both `hash` and `verify`]. Either way, reject over 72 bytes with 400 before calling it, same as Java.
+- **The 72-byte bcrypt limit.** The `bcrypt` crate's `hash` and `verify` silently cut longer passwords off at 72 bytes (checked in the 0.18 source; its `non_truncating_*` versions return an error). So reject over 72 bytes with 400 before calling it, same as Java.
 - **jsonwebtoken checks.** Build `Validation` with `HS512` only (or whatever both sides agree on), require `exp`, `sub`, `iss`, and `aud`, and set `leeway` to match jjwt's clock-skew allowance (jjwt's default is 0; jsonwebtoken's is 60 s [VERIFY]). Never decode without checking the signature.
 - **Body size and JSON errors.** Set `web::JsonConfig::default().limit(16 * 1024)` (the default is about 2 MB [VERIFY]) with an `error_handler` that returns the same `ProblemDetail` 400 as Java.
 - **Path parameter errors.** A non-numeric or overflowing `{id}` fails Actix's `Path<i64>` extractor. Make sure it returns the same status as Java (400) [VERIFY Actix's default; it may be 404].

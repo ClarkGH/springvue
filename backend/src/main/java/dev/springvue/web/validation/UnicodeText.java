@@ -29,6 +29,10 @@ public final class UnicodeText {
         return WHITE_SPACE.matcher(Character.toString(codePoint)).matches();
     }
 
+    public static boolean containsNul(String text) {
+        return text.indexOf('\0') >= 0;
+    }
+
     public static int codePoints(String text) {
         return text.codePointCount(0, text.length());
     }

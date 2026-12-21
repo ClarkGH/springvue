@@ -42,6 +42,12 @@ class LoginTest {
     }
 
     @Test
+    void nulInUsernameIs400() throws Exception {
+        login("any\\u0000one", "x", 400);
+        login("anyone\\u0000", "x", 400);
+    }
+
+    @Test
     void passwordOf72BytesReachesTheCheck() throws Exception {
         login("anyone", "a".repeat(72), 401);
     }

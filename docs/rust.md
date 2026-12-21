@@ -74,7 +74,7 @@ rust-backend/
 
 ## Auth
 
-- **Login** (`POST /api/auth/login`): Parse `{ username, password }`. 400 if missing/blank or the password is over 72 bytes. Look up the user; `bcrypt::verify` against the user's hash, or a dummy hash made at startup if the user doesn't exist, inside `web::block`; 401 if not found or mismatch. Issue JWT (`sub` = username, `iat`, `exp`, `iss` = `springvue`, `aud` = `springvue-api`) via `jsonwebtoken`, return `{ token, username }`.
+- **Login** (`POST /api/auth/login`): Parse `{ username, password }`. 400 if missing/blank, the username is over 255 characters or contains a NUL, or the password is over 72 bytes. Match Java's username rules: trim and check for blank with `trim_matches(|c| c <= ' ')`, not `str::trim()`, which also strips non-breaking spaces; count the 255 before trimming with `encode_utf16().count()`. Look up the user; `bcrypt::verify` against the user's hash, or a dummy hash made at startup if the user doesn't exist, inside `web::block`; 401 if not found or mismatch. Issue JWT (`sub` = username, `iat`, `exp`, `iss` = `springvue`, `aud` = `springvue-api`) via `jsonwebtoken`, return `{ token, username }`.
 - **JWT**: HS512 only, same claims as Java `JwtService`. Use `APP_JWT_SECRET` (min 64 bytes), `APP_JWT_EXPIRATION_MS` (default 1800000), `leeway = 0`, `validate_nbf = true` (off by default; Java refuses a future `nbf`); require `exp`, `sub`, `iss`, `aud`. Always fail startup if the secret is missing or short, and outside `RUST_ENV=dev` if it's one of the published secrets.
 - **Extractor** (`AuthUser`, `FromRequest`): reads `Authorization: Bearer <token>` (case-sensitive `Bearer`, like Java), validates the JWT, looks up the user (401 if they no longer exist), and yields the user id. Handlers never see the token. Never log the `Authorization` header or request bodies.
 
@@ -89,7 +89,7 @@ rust-backend/
   - `GET /api/todos/:id` → 404 if not found or not owner.
   - `PUT /api/todos/:id` → body `{ title?, completed? }`; apply only provided fields; 400 if `title` is given but blank; 404 if not found or not owner.
   - `DELETE /api/todos/:id` → 204; 404 if not found or not owner.
-- **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes).
+- **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes). 400 if the title contains a NUL (`'\0'`), which Postgres can't store.
 - **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java [VERIFY Actix's default for a failed `Path<i64>`; Rust needs a `PathConfig` error handler].
 - **Body limit**: 16 KB → 413. `JsonConfig` enforces it now; Java checks size before the token, so Phase 5 adds a size-check middleware outside auth.
 - **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart.

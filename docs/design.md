@@ -103,9 +103,9 @@ All `/api/**` endpoints return JSON. The frontend ([`frontend/src/api/client.ts`
 - **Auth**: `POST /api/auth/login` — body `{ "username": "...", "password": "..." }` → `{ "token": "...", "username": "..." }`. **400** if missing/blank or the password is over 72 bytes; **401** if bad credentials. Client-side logout only (no `/api/auth/logout`).
 - **Todos**: REST-style CRUD. **401** if unauthenticated.
   - `GET /api/todos` → `[{ "id", "title", "completed", "createdAt" }, ...]` (newest first; at most 1,000, the per-user cap).
-  - `POST /api/todos` — body `{ "title": "..." }` → **201** with the created todo; **400** if the title is missing, blank, or over 255 characters after trimming; **409** if the user already has 1,000 todos.
+  - `POST /api/todos` — body `{ "title": "..." }` → **201** with the created todo; **400** if the title is missing, blank, over 255 characters after trimming, or contains a NUL; **409** if the user already has 1,000 todos.
   - `GET /api/todos/:id` → single todo; **404** if not found or not owner.
-  - `PUT /api/todos/:id` — body `{ "title"?, "completed"? }` (optional fields); **400** if `title` is given but blank; **404** if not found or not owner.
+  - `PUT /api/todos/:id` — body `{ "title"?, "completed"? }` (optional fields); **400** if `title` is given but blank, too long, or contains a NUL; **404** if not found or not owner.
   - `DELETE /api/todos/:id` → **204 No Content**; **404** if not found or not owner.
 - **Errors**: `application/problem+json`: `{ "detail"?, "status", "title" }`. Bodies over 16 KB → **413**.
 

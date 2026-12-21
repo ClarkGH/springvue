@@ -77,6 +77,13 @@ class ValidationTest {
     }
 
     @Test
+    void nulInTitleIs400OnPostAndPut() throws Exception {
+        String title = "{\"title\":\"a\\u0000b\"}";
+        expectProblem(send(post("/api/todos"), title), 400);
+        expectProblem(send(put("/api/todos/" + createdId("milk")), title), 400);
+    }
+
+    @Test
     void blankPutTitleIs400NotIgnored() throws Exception {
         long id = createdId("keep me");
         expectProblem(send(put("/api/todos/" + id), "{\"title\":\" \"}"), 400);
