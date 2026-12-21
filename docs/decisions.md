@@ -100,7 +100,7 @@ Made 2026-12-05, before any fixes. These shape both backends.
 | Decision | Why | Cost |
 |----------|-----|------|
 | **1,000 todos per user; the next create gets 409** with "You can have at most 1000 todos." | Stops one account filling the disk or making its list slow to load. 409 (conflict with the current state) fits better than 422, since the request itself is valid. | A heavy user hits a hard wall until they delete something. |
-| **Count, then insert** | Simple, and the count uses the existing `user_id` index. | One more query per create (three in all: user lookup, count, insert); Rust must match. Two creates at the same moment can both pass at 999, ending at 1,001. Preventing that would mean locking the user's row on every create, which isn't worth it for a limit like this. |
+| **Count, then insert** | Simple, and the count uses the existing `user_id` index. | One more query per create (three in all: user lookup, count, insert); Rust must match. Creates at the same moment can all pass at 999, at most one per database connection, so a pool of 10 can end at 1,009. Preventing that would mean locking the user's row on every create, which isn't worth it for a limit like this. |
 
 ### Browser headers (S9)
 

@@ -33,7 +33,8 @@ public class TodoService {
 
     @Transactional
     public Todo create(Long userId, String title) {
-        // Two creates at the same moment can both pass at 999; a cap of 1,001 is fine for this purpose.
+        // Creates at the same moment can all pass at 999, at most one per pooled connection (1,009 with
+        // a pool of 10). Close enough for this purpose.
         if (todos.countByUserId(userId) >= MAX_TODOS_PER_USER) {
             throw new TodoLimitException();
         }
