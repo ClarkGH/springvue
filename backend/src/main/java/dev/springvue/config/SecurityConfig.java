@@ -45,7 +45,7 @@ public class SecurityConfig {
 
     // Vite's build has no inline scripts or styles, so 'self' is enough. The only third party is the YouTube embed.
     static final String CONTENT_SECURITY_POLICY = "default-src 'self'; frame-src https://www.youtube-nocookie.com; "
-            + "object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+            + "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     // Only features nothing uses; the YouTube iframe still needs autoplay, fullscreen and the rest.
     static final String PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";

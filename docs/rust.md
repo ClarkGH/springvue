@@ -101,6 +101,17 @@ rust-backend/
 
 Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{ "detail"?, "status", "title" }`, `application/problem+json`): 400, 401, 404, 405 (with `Allow`), 409, 413 and 415 (with `Accept`) as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text. Unknown `/api` paths get a 404 without Java's Spring-specific detail. See [decisions](decisions.md#rust-backend).
 
+**Headers on every response.** Java's API responses all carry Spring Security's defaults, so Rust sends the same six on every response, errors included (actix's `DefaultHeaders` middleware [VERIFY]). No CSP, Referrer-Policy or Permissions-Policy: those are for pages, and Rust serves none.
+
+| Header | Value |
+|---|---|
+| `Cache-Control` | `no-cache, no-store, max-age=0, must-revalidate` |
+| `Pragma` | `no-cache` |
+| `Expires` | `0` |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` |
+| `X-XSS-Protection` | `0` |
+
 URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path. Actix probably doesn't do this out of the box, so it goes on the parity list.
 
 **Wrong Content-Type (415).** Spring echoes the type back in its own format, so Rust rebuilds it (`spring_content_type` in `main.rs`). Rules found by sending Java about 30 types on 2026-12-18:

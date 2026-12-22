@@ -19,6 +19,15 @@ import java.util.Map;
 @Component
 public class ProblemWriter {
 
+    // Spring Security's defaults: the 413 and the firewall's 400 answer before its chain, so they're set here too.
+    public static final Map<String, String> SECURITY_HEADERS = Map.of(
+            "Cache-Control", "no-cache, no-store, max-age=0, must-revalidate",
+            "Pragma", "no-cache",
+            "Expires", "0",
+            "X-Content-Type-Options", "nosniff",
+            "X-Frame-Options", "DENY",
+            "X-XSS-Protection", "0");
+
     private final ObjectMapper mapper;
 
     public ProblemWriter(ObjectMapper mapper) {
@@ -31,6 +40,7 @@ public class ProblemWriter {
         body.put("status", status.value());
         body.put("title", status.getReasonPhrase());
         response.setStatus(status.value());
+        SECURITY_HEADERS.forEach(response::setHeader);
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         mapper.writeValue(response.getOutputStream(), body);
     }

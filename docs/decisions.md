@@ -106,8 +106,8 @@ Made 2026-12-05, before any fixes. These shape both backends.
 
 | Decision | Why | Cost |
 |----------|-----|------|
-| **CSP `default-src 'self'`, with only the YouTube embed allowed as a frame** | Vite's build has no inline scripts or styles, so a strict policy costs nothing. It's the main backstop if an XSS bug gets in. | Any new third-party script, font or image needs a CSP change first, or the browser blocks it. |
-| **Headers on pages only, not `/api`** | Rust serves no pages, so API responses stay identical in both backends. | JSON responses don't carry a CSP. Browsers don't render JSON as a page, so the gap is small. |
+| **CSP `default-src 'self'`, with only the YouTube embed allowed as a frame** | Vite's build has no inline scripts or styles, so a strict policy costs nothing. It's the main backstop if an XSS bug gets in. `form-action 'self'` is listed on its own because `default-src` doesn't cover forms. | Any new third-party script, font or image needs a CSP change first, or the browser blocks it. |
+| **Headers on pages only, not `/api`** | Rust serves no pages, so API responses stay identical in both backends. | JSON responses don't carry a CSP. Browsers don't render JSON as a page, so the gap is small. They do carry Spring Security's six defaults (`nosniff`, `no-store` and the rest), the 413 and firewall 400 included, and Rust sends the same. |
 | **Permissions-Policy turns off only unused features** | The YouTube iframe needs autoplay, fullscreen and others. | Weaker than denying everything. |
 
 ### Cleanup (S11, code smells)
