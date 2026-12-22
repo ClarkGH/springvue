@@ -18,4 +18,4 @@ exec docker run --rm --name springvue-proxy --network host \
   -e BACKEND_PORT="$BACKEND_PORT" \
   -e NGINX_ENVSUBST_FILTER='^(PROXY_PORT|BACKEND_PORT)$' \
   -v "$ROOT/proxy/templates:/etc/nginx/templates:ro" \
-  nginx:1.30.8-alpine
+  nginx:1.30.9-alpine

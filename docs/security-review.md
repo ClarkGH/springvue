@@ -256,7 +256,14 @@ cargo install cargo-audit --version 0.23.0 --locked
 cargo audit
 ```
 
-It downloads the advisory list from GitHub and sends nothing about the project. Advisories checked and found not to affect us are listed in `rust-backend/.cargo/audit.toml` with their reason, so a clean run means nothing new was found. Recheck that list whenever `Cargo.lock` changes.
+It downloads the advisory list from GitHub and sends nothing about the project.
+
+The proxy's nginx image (pinned in `proxy.sh`) gets its own scan. The scanner can't reach Docker from inside its container, so save the image to a file first:
+
+```bash
+mkdir -p /tmp/nginx-scan && docker save nginx:1.30.9-alpine -o /tmp/nginx-scan/nginx.tar
+docker run --rm -v /tmp/nginx-scan:/img:ro ghcr.io/google/osv-scanner:v2.7.1 scan image --archive /img/nginx.tar
+``` Advisories checked and found not to affect us are listed in `rust-backend/.cargo/audit.toml` with their reason, so a clean run means nothing new was found. Recheck that list whenever `Cargo.lock` changes.
 
 ### Results
 
@@ -288,6 +295,17 @@ After the Phase 3 `Cargo.toml` fixes: 4 advisories and 1 warning. None affects c
 The jsonwebtoken ones can't be removed with features: `rust_crypto` is one switch for every algorithm, and the other backend (`aws_lc_rs`) needs a C toolchain. The fixed versions need major upgrades of jsonwebtoken's dependencies.
 
 The four advisories are in the ignore list above. After the `time` swap, `cargo audit` exits clean.
+
+### nginx image (2026-12-22)
+
+`nginx:1.30.8-alpine` had 35 advisories, 6 in nginx itself; `1.30.9-alpine` fixes those and the openssl, libxml2 and expat ones. 7 remain, all in the Alpine base layer:
+
+| Package | Advisories | Affects us? |
+|---------|-----------|-------------|
+| `busybox` 1.37.0 | 6, in its wget, FTP download, awk, shell and httpd | No: nginx doesn't use busybox to serve requests. The image's startup scripts use its shell once, on our own config template. |
+| `zlib` 1.3.2 | 1, critical | No: nginx uses zlib only for gzip, which the image's config leaves off. |
+
+Recheck when a newer nginx image is pinned.
 
 ### Scanner false positives
 
