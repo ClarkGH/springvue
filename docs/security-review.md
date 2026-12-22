@@ -296,6 +296,8 @@ The jsonwebtoken ones can't be removed with features: `rust_crypto` is one switc
 
 The four advisories are in the ignore list above. After the `time` swap, `cargo audit` exits clean.
 
+**Rerun 2026-12-22**, after adding the test-only `testcontainers` crates: the `chrono` warning is back, because `Cargo.lock` lists it as an optional dependency of `serde_with`. Nothing compiles it (`cargo tree --target all -e all -i chrono` prints nothing). `cargo audit` still exits 0.
+
 ### nginx image (2026-12-22)
 
 `nginx:1.30.8-alpine` had 35 advisories, 6 in nginx itself; `1.30.9-alpine` fixes those and the openssl, libxml2 and expat ones. 7 remain, all in the Alpine base layer:
