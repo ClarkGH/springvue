@@ -147,7 +147,7 @@ The `/api/**` filter chain sets no authentication entry point, so Spring Securit
 
 There's no Content-Security-Policy, Referrer-Policy, or Permissions-Policy. A CSP is the main backstop if an XSS bug ever gets in.
 
-**Fix:** set them in `SecurityConfig` for the SPA chain. A starting CSP: `default-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` [VERIFY that Vite's build output needs no inline scripts]. Switch the iframe in [UnfunnyView.vue](../frontend/src/views/UnfunnyView.vue) to `youtube-nocookie.com` and add `referrerpolicy="strict-origin-when-cross-origin"`. HSTS only matters once TLS exists; note that TLS belongs at the reverse proxy.
+**Fix:** set them in `SecurityConfig` for the SPA chain. A starting CSP: `default-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`. Checked 2026-12-22: Vite's build output has no inline scripts or styles, so it needs nothing more. The shipped policy also has `form-action 'self'`, since `default-src` doesn't cover forms. Switch the iframe in [UnfunnyView.vue](../frontend/src/views/UnfunnyView.vue) to `youtube-nocookie.com` and add `referrerpolicy="strict-origin-when-cross-origin"`. HSTS only matters once TLS exists; note that TLS belongs at the reverse proxy.
 
 ### S10. One all-powerful database user (Low)
 
