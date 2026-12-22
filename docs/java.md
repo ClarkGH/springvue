@@ -19,7 +19,7 @@ Implementation details for the Spring Boot backend. See [General design](design.
 
 - Migrations live under `backend/src/main/resources/db/migration/` (e.g. `V1__create_tables.sql`). Flyway runs them on startup in version order.
 - JPA uses `spring.jpa.hibernate.ddl-auto: validate`. Hibernate does **not** create or alter tables; it only checks that entity mappings match the existing schema.
-- **Any schema change** (new table, column, index, FK) **must** be done via a new Flyway migration (e.g. `V2__add_foo.sql`). Do not rely on `ddl-auto: update` or hand-edit the DB.
+- **Any schema change** (new table, column, index, FK) **must** be done via a new Flyway migration (e.g. `V3__add_foo.sql`). Do not rely on `ddl-auto: update` or hand-edit the DB.
 - Keep migrations and JPA entities in sync: migrations define the source of truth, entities must match.
 
 ### Querying the database (psql)

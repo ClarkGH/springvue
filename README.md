@@ -63,6 +63,15 @@ sudo -u postgres psql -c "CREATE DATABASE springvue;"
 sudo -u postgres psql -d springvue -f backend/db/roles.sql
 ```
 
+**Set up before the two roles existed** (one `springvue` user that owned everything)? Move your existing database over once, before starting the app. Your data stays; the last two lines remove the old user and are optional.
+
+```bash
+sudo -u postgres psql -d springvue -f backend/db/roles.sql
+sudo -u postgres psql -d springvue -c "REASSIGN OWNED BY springvue TO springvue_owner;"
+sudo -u postgres psql -d springvue -c "DROP OWNED BY springvue;"
+sudo -u postgres psql -c "DROP ROLE springvue;"
+```
+
 ### Config & secrets
 
 `./run.sh` uses the `dev` profile, which holds a dev DB password and JWT secret, since this project is not currently planned to be hosted on a public service. Run Maven directly without a profile and there are no defaults for the DB password or JWT secret: set them via env vars or a local config file.

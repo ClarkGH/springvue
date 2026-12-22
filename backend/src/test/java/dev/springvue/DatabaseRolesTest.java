@@ -47,4 +47,11 @@ class DatabaseRolesTest {
         assertThatThrownBy(() -> jdbc.execute("create table sneaky (id int)")).isInstanceOf(DataAccessException.class);
         assertThatThrownBy(() -> jdbc.execute("truncate todos")).isInstanceOf(DataAccessException.class);
     }
+
+    @Test
+    void runtimeRoleCannotTouchMigrationHistory() {
+        assertThat(jdbc.queryForObject(
+                "select has_table_privilege('flyway_schema_history', 'select, insert, update, delete')",
+                Boolean.class)).isFalse();
+    }
 }

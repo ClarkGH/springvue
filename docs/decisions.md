@@ -136,7 +136,7 @@ Made 2026-12-05, before any fixes. These shape both backends.
 |----------|-----|------|
 | **`springvue_owner` owns the schema and runs Flyway; `springvue_app` only reads and writes rows** | A compromised app can't drop or alter tables. | Two passwords to manage, and new setups need a superuser to run `roles.sql`. |
 | **Tests run the real `roles.sql`** | Proves the script and the app's permissions together; the container's superuser would hide gaps. | Tests set connection properties by hand instead of using `@ServiceConnection`. |
-| **Default privileges grant on every new table** | New migrations need no grant lines. | The runtime role can also write to `flyway_schema_history`. |
+| **Default privileges grant on every new table** | New migrations need no grant lines. | They'd also cover `flyway_schema_history`, where editing a row breaks the next startup, so V2 revokes the runtime role's access to it. |
 
 ### Reverse proxy (S4)
 
