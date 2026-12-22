@@ -127,7 +127,7 @@ Made 2026-12-05, before any fixes. These shape both backends.
 |----------|-----|------|
 | **A 401 on a request that sent a token logs you out and goes to `/login?expired=1`** | Tokens last 30 minutes; without this, the page just shows errors. A 401 on login itself isn't an expired session, so it stays on the page. | Any unsaved edit is lost when the redirect happens. |
 | **Errors show the ProblemDetail `detail` or `title`** | Users saw raw JSON before. | Messages are generic ("Invalid request content."). |
-| **`maxlength="255"` on title inputs** | The UI matches the server rule. | The browser counts UTF-16 units, so emoji count double. That's stricter than the server, never looser. |
+| **`maxlength="255"` on title inputs** | The UI matches the server rule. | The browser counts UTF-16 units, so emoji count double. That's stricter than the server, never looser. Pasted text over the limit is cut off with no message. |
 | **`pnpm update` within existing ranges** | Cleared all 49 frontend scan findings with no major-version jumps. | `package.json` minimums rose too, so older installs can't satisfy them. |
 
 ### Database roles (S10)

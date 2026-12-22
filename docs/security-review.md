@@ -167,6 +167,8 @@ Because there's no `UserDetailsService` bean, Spring Boot creates an in-memory u
 - The inputs have no `maxlength`. Add `maxlength="255"` to the title inputs so the UI matches the server rule (the server still enforces it).
 - Run `pnpm audit` alongside the other scanners.
 
+Done with osv-scanner instead of `pnpm audit`: it reads `frontend/pnpm-lock.yaml` along with the other lockfiles (see [How to rerun it](#how-to-rerun-it)).
+
 ## Code smells
 
 - **Ownership checks are copied three times** (`findById(...).filter(userId)` in get, update, and delete). One missed copy is a cross-user data leak. Use repository methods that can't skip the check: `findByIdAndUserId`, `deleteByIdAndUserId` (see below).
