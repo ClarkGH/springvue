@@ -117,6 +117,9 @@ Made 2026-12-05, before any fixes. These shape both backends.
 | **Exclude Boot's in-memory user** | Logins go through `LoginService`; the generated user was unusable, and its password was printed to the log. | If form login or HTTP Basic is ever turned on, it needs its own `UserDetailsService`. |
 | **`open-in-view` off** | Database work stays inside `TodoService`'s transactions instead of an open session for the whole request. | Mapping a lazy field after the service returns would fail. Today's entities have none. |
 | **SPA paths get 404 when the frontend isn't built** | A jar without the frontend used to answer every page path with 500. | None. |
+| **No resource cache for the SPA** (`resourceChain(false)`) | Spring's cache keeps one entry per path it resolves, and the fallback resolves every made-up URL, so it grew without limit. | One classpath lookup per page request. The benchmark only calls `/api`. |
+| **No fallback for paths whose last segment has a dot** | A missing `/assets/old.js` or `/robots.txt` gets a 404, not the page with a 200. | A future client route with a dot in its last segment would need its own rule. |
+| **The fallback goes through Spring's own lookup** (`super.getResource`) | Keeps Spring's check that a file is inside the static folder, instead of building the path by hand. | None. |
 
 ### Frontend (S12)
 

@@ -148,7 +148,7 @@ REST controllers and DTOs in `dev.springvue.web`. All `/api/**` endpoints are au
 
 ## Architecture (Java)
 
-The browser loads the Vue SPA. The SPA calls the Spring backend under `/api`. Spring handles auth (JWT), talks to Postgres, returns JSON. Spring serves the SPA’s `index.html` and static assets; non-API paths fall back to `index.html`, or 404 if the frontend isn't built (see `SpaConfig`).
+The browser loads the Vue SPA. The SPA calls the Spring backend under `/api`. Spring handles auth (JWT), talks to Postgres, returns JSON. Spring serves the SPA’s `index.html` and static assets; non-API paths fall back to `index.html`, or 404 if the frontend isn't built (see `SpaConfig`). A missing file (a last path segment with a dot, like `/assets/old.js`) gets a 404 instead of the page.
 
 ### Who calls whom
 

@@ -2,6 +2,7 @@ package dev.springvue.config;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 
@@ -55,5 +56,29 @@ class SpaFallbackResolverTest {
 
         assertThat(resolver.getResource("api", location())).isNull();
         assertThat(resolver.getResource("api/todos", location())).isNull();
+    }
+
+    @Test
+    void missingFileIsNotFound() throws IOException {
+        Files.writeString(staticDir.resolve("index.html"), "<html>");
+
+        assertThat(resolver.getResource("assets/old.js", location())).isNull();
+        assertThat(resolver.getResource("robots.txt", location())).isNull();
+    }
+
+    @Test
+    void routeUnderADottedFolderStillFallsBack() throws IOException {
+        Files.writeString(staticDir.resolve("index.html"), "<html>");
+
+        assertThat(resolver.getResource("v1.2/todos", location()).getFilename()).isEqualTo("index.html");
+    }
+
+    @Test
+    void fileOutsideTheFolderIsNotServed() throws IOException {
+        // A classpath location like the app's: Spring's check refuses what climbs out of it.
+        Resource location = new ClassPathResource("dev/springvue/config/");
+
+        assertThat(location.createRelative("../SpringvueApplication.class").exists()).isTrue();
+        assertThat(resolver.getResource("../SpringvueApplication.class", location)).isNull();
     }
 }

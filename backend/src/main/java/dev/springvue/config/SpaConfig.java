@@ -18,9 +18,10 @@ public class SpaConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        // No cache: it keeps an entry per resolved path, and the fallback resolves every made-up URL.
         registry.addResourceHandler("/**")
                 .addResourceLocations("classpath:/static/")
-                .resourceChain(true)
+                .resourceChain(false)
                 .addResolver(new SpaFallbackResolver());
     }
 
@@ -28,17 +29,21 @@ public class SpaConfig implements WebMvcConfigurer {
 
         @Override
         protected Resource getResource(String resourcePath, Resource location) throws IOException {
-            if (resourcePath.equals("api") || resourcePath.startsWith("api/")) {
+            String path = resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
+            if (path.equals("api") || path.startsWith("api/")) {
                 return null;
             }
-            String path = resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
-            Resource resource = location.createRelative(path);
-            if (resource.exists() && resource.isReadable()) {
+            Resource resource = super.getResource(path, location);
+            if (resource != null || looksLikeAFile(path)) {
                 return resource;
             }
             // A jar built without the frontend has no index.html: 404 rather than a 500.
-            Resource index = location.createRelative("index.html");
-            return index.exists() && index.isReadable() ? index : null;
+            return super.getResource("index.html", location);
+        }
+
+        // Missing files like /assets/old.js get a 404, not the page; client routes have no dot.
+        private static boolean looksLikeAFile(String path) {
+            return path.substring(path.lastIndexOf('/') + 1).contains(".");
         }
     }
 }
