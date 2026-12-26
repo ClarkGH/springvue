@@ -202,9 +202,9 @@ The Rust backend is a hello-world stub, so there's nothing to fix yet. Every Jav
 
 - **bcrypt blocks the async runtime.** A bcrypt check takes ~80 ms of CPU. Called directly in an async handler, it stalls that Actix worker and every request queued on it. Run it with `web::block` (or `tokio::task::spawn_blocking`). This also matters for the benchmarks: without it, Rust login numbers would measure a mistake, not the language.
 - **The 72-byte bcrypt limit.** The `bcrypt` crate's `hash` and `verify` silently cut longer passwords off at 72 bytes (checked in the 0.18 source; its `non_truncating_*` versions return an error). So reject over 72 bytes with 400 before calling it, same as Java.
-- **jsonwebtoken checks.** Build `Validation` with `HS512` only (or whatever both sides agree on), require `exp`, `sub`, `iss`, and `aud`, and set `leeway` to match jjwt's clock-skew allowance (jjwt's default is 0; jsonwebtoken's is 60 s [VERIFY]). Never decode without checking the signature.
-- **Body size and JSON errors.** Set `web::JsonConfig::default().limit(16 * 1024)` (the default is about 2 MB [VERIFY]) with an `error_handler` that returns the same `ProblemDetail` 400 as Java.
-- **Path parameter errors.** A non-numeric or overflowing `{id}` fails Actix's `Path<i64>` extractor. Make sure it returns the same status as Java (400) [VERIFY Actix's default; it may be 404].
+- **jsonwebtoken checks.** Build `Validation` with `HS512` only (or whatever both sides agree on), require `exp`, `sub`, `iss`, and `aud`, and set `leeway` to match jjwt's clock-skew allowance (jjwt's default is 0; jsonwebtoken's is 60 s, checked in jsonwebtoken 10.4.0 source). Never decode without checking the signature.
+- **Body size and JSON errors.** Set `web::JsonConfig::default().limit(16 * 1024)` (the default is 2 MB, checked in actix-web 4.22.0 source) with an `error_handler` that returns the same `ProblemDetail` 400 as Java.
+- **Path parameter errors.** A non-numeric or overflowing `{id}` fails Actix's `Path<i64>` extractor. Actix's default is already 400 (checked in actix-web 4.22.0 source), but the body is plain text, so it still needs a `PathConfig` error handler for Java's ProblemDetail.
 - **Unicode trimming differs.** Java's `trim()` removes only characters up to U+0020. `isBlank()` uses `Character.isWhitespace`, which doesn't treat a non-breaking space as whitespace. Rust's `str::trim()` removes all Unicode whitespace, so a title of just U+00A0 is blank in Rust but not in Java. Pick one rule, write it down, and add it to the parity tests.
 - **Count characters, not bytes.** `title.len()` is bytes. Use `title.chars().count()` to match Postgres and the Java code-point fix.
 - **No panics in handlers.** Ban `unwrap()` and `expect()` outside startup (`#![deny(clippy::unwrap_used)]` with exceptions in `main`). Every error goes through `AppError`.
@@ -212,7 +212,7 @@ The Rust backend is a hello-world stub, so there's nothing to fix yet. Every Jav
 - **Security headers aren't automatic.** Actix adds none of Spring Security's default headers. Add `middleware::DefaultHeaders` with the same set as Java, both for safety and so both servers send the same response bytes during benchmarks.
 - **Don't add permissive CORS.** Dev goes through the Vite proxy, so no CORS is needed. Never use `Cors::permissive()`.
 - **Logging.** If `tracing-actix-web` is added, make sure it never records the `Authorization` header or request bodies [VERIFY its defaults].
-- **Pool timeouts.** sqlx's `acquire_timeout` defaults to 30 s [VERIFY]. Set it short (and match Hikari's `connectionTimeout`) so overload fails fast in both, instead of piling up.
+- **Pool timeouts.** sqlx's `acquire_timeout` defaults to 30 s (checked in sqlx-core 0.8.6 source). Set it short (and match Hikari's `connectionTimeout`) so overload fails fast in both, instead of piling up.
 
 ### Make the safe way the only way
 
