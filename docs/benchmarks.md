@@ -32,6 +32,20 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 3. For every round, scenario and concurrency level: a 10 s warm-up that's thrown away, then a timed 30 s k6 run while CPU and memory are sampled and Postgres counts the queries (`pg_stat_statements`).
 4. Writes `summary.md` and `results.json`. Every number is the median of 3 rounds.
 
+```mermaid
+flowchart TD
+  build["Build the jar"] --> db["Fresh Postgres: Flyway's image migrates it,<br/>query counting on, 200 users × 100 todos"]
+  db --> start["Start the backend on its own cores"]
+  start --> cell["Next cell: a round, a scenario,<br/>and a VU count or rate"]
+  cell --> warm["10 s warm-up, thrown away"]
+  warm --> reset["Reset Postgres's query counts"]
+  reset --> timed["Timed 30 s k6 run,<br/>CPU and memory sampled"]
+  timed --> save["Save k6's summary, the samples<br/>and the query counts"]
+  save --> more{"More cells?"}
+  more -- yes --> cell
+  more -- no --> report["report.py: medians of 3 rounds<br/>into summary.md and results.json"]
+```
+
 | Setting | Default | Env var |
 |---|---|---|
 | Rounds | 3 | `BENCH_REPEATS` |
@@ -45,6 +59,23 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 
 The default CPU split is for an 8-core, 16-thread CPU where threads n and n+8 share a core. On another CPU, set the three CPU variables so each process gets whole cores (`lscpu -e` shows which threads share one).
 
+```mermaid
+flowchart LR
+  subgraph k6cpu["Cores 6–7 (threads 6, 7, 14, 15)"]
+    k6["k6 load generator"]
+  end
+  subgraph backendcpu["Cores 0–3 (threads 0–3, 8–11)"]
+    backend["Backend under test"]
+  end
+  subgraph pgcpu["Cores 4–5 (threads 4, 5, 12, 13)"]
+    pg["Postgres"]
+  end
+  k6 -- "HTTP on 127.0.0.1:8080" --> backend
+  backend -- "SQL on 127.0.0.1:55432" --> pg
+```
+
+Everything uses the host network, so no Docker proxy sits between them and takes CPU outside these cores.
+
 **Scenarios:** each endpoint on its own, plus `mixed`, where every user repeats 7 lists, 1 create, 1 update and 1 delete. `create` deletes each todo it makes, and `delete` first makes the todo it deletes, so no user nears the 1,000 cap; their rps is the rate of that pair, not of one endpoint.
 
 **Reading the report:**
@@ -57,7 +88,32 @@ The default CPU split is for an 8-core, 16-thread CPU where threads n and n+8 sh
 - **⚠ in k6 CPU:** the load generator may have been the limit, not the backend.
 - **⚠ in Other CPU:** other programs (a browser, say) used a full CPU or more. Check that row's rounds.
 
+What one timed k6 run counts:
+
+```mermaid
+flowchart LR
+  setup["Setup: log every user in,<br/>fetch todo ids<br/>(not timed)"] --> window["Timed window, 30 s:<br/>requests that finish here count"]
+  window --> grace["Graceful stop: requests still running<br/>finish, but don't count"]
+```
+
 **Fixed-rate runs:** with a set number of VUs, each one waits for its answer before sending the next request, so a faster backend also gets more load, and p99s at the same VU count aren't measured at the same load. `BENCH_RATES_FROM=<a VU run> scripts/bench/run.sh java` sends fixed rates instead: 50% and 80% of each scenario's peak in that run. Give Rust the same Java run, so both get exactly the same rates. "Dropped" counts iterations k6 couldn't start on time; any at all means the backend fell behind.
+
+Fixed VUs, the default: a faster backend also gets more requests, which is what measures peak throughput.
+
+```mermaid
+flowchart LR
+  send1["Each VU sends a request"] --> wait1["Waits for the answer"]
+  wait1 --> send1
+```
+
+Fixed rate: both backends get the same load, which is what compares p99s.
+
+```mermaid
+flowchart LR
+  tick["k6 starts N iterations<br/>a second, on a clock"] --> free{"A VU free?"}
+  free -- yes --> send2["Send the request"]
+  free -- no --> drop["Counted as dropped"]
+```
 
 **Memory:** Java's RSS mostly shows how far `-Xmx` lets its heap grow (about 1.2 GB under `-Xmx1g`). For a fair memory comparison, also run Java with a smaller heap, such as `BENCH_JVM_FLAGS="-Xmx256m -XX:+UseG1GC"`, and report the smallest heap that keeps the rps.
 
@@ -77,6 +133,20 @@ python3 scripts/parity/parity.py diff scripts/parity/results/java.json scripts/p
 ```
 
 **Needs:** Linux, Docker, Java 17+ and Python 3, with ports 8080 and 55433 free.
+
+```mermaid
+flowchart TD
+  db["Fresh Postgres that logs every statement"] --> migrate["Flyway's image applies the migrations"]
+  migrate --> seed["seed.sql: alice, bob, and a user at the 1,000 cap"]
+  seed --> backend["Start one backend"]
+  backend --> run["parity.py run: 95 requests in order,<br/>a log marker after each"]
+  run --> snap["Snapshot per backend: status, headers,<br/>body, and that request's statements"]
+  snap --> diff["parity.py diff java.json rust.json"]
+  accepted["accepted.json:<br/>known differences, each with a reason"] --> diff
+  diff --> out{"Anything not accepted?"}
+  out -- no --> pass["Parity holds"]
+  out -- yes --> fail["Fix Rust, or accept it with a reason"]
+```
 
 - Each run gets a fresh Postgres with fixed data ([`seed.sql`](../scripts/parity/seed.sql)), so ids and bodies come out the same every time. Two Java runs give identical results.
 - Every case records the status, the headers the contract sets, the body byte for byte (tokens and the time a todo was just created are masked), and the statements the request sent, `BEGIN` and `COMMIT` included, read from Postgres's statement log.
