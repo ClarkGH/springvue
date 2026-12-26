@@ -1,8 +1,8 @@
 #![deny(clippy::unwrap_used)]
 
 use actix_web::{
-    error::JsonPayloadError, get, http::header::CONTENT_TYPE, middleware::DefaultHeaders, web, App,
-    HttpRequest, HttpServer, Responder,
+    error::JsonPayloadError, http::header::CONTENT_TYPE, middleware::DefaultHeaders, web, App,
+    HttpRequest, HttpServer,
 };
 
 use config::Config;
@@ -13,11 +13,6 @@ mod error;
 
 const BIND: (&str, u16) = ("127.0.0.1", 8081);
 const MAX_BODY_BYTES: usize = 16 * 1024;
-
-#[get("/")]
-async fn hello() -> impl Responder {
-    "Why hello there!"
-}
 
 fn init_logging() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -152,7 +147,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(config.clone())
             .app_data(json_config())
             .wrap(api_headers())
-            .service(hello)
     })
     .bind(BIND)?
     .run()
