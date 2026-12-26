@@ -9,6 +9,21 @@ const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:8080';
 const SCENARIO = __ENV.SCENARIO || 'list';
 const USERS = Number(__ENV.USERS || 200);
 const VUS = Number(__ENV.VUS || USERS);
+// Rate mode (RATE iterations a second): an open model, so a slow backend gets the same load as a fast one.
+const RATE = Number(__ENV.RATE || 0);
+const DURATION = __ENV.DURATION || '30s';
+
+// k6.sh passes durations as "<n>s"; "<n>m" is accepted too.
+function durationSeconds(text) {
+    const match = /^(\d+(?:\.\d+)?)(s|m)$/.exec(text);
+    if (!match) {
+        throw new Error(`DURATION "${text}" isn't like 30s or 2m`);
+    }
+    return Number(match[1]) * (match[2] === 'm' ? 60 : 1);
+}
+const TIMED_SECONDS = durationSeconds(DURATION);
+// When setup ended, so the timed window can be measured from there. Set per VU from setup's data.
+let windowStart = 0;
 const PASSWORD = 'bench-password';
 const UPDATE_IDS_PER_USER = 10;
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -24,6 +39,21 @@ export const options = {
     setupTimeout: '120s',
     // k6's own totals would mix in the prep calls; the per-endpoint metrics above are the results.
     summaryTrendStats: ['avg', 'min', 'med', 'p(95)', 'p(99)', 'max'],
+    // Rate mode starts all VUs up front, one per seeded user; iterations k6 can't start on time count as dropped.
+    scenarios: {
+        timed: RATE > 0 ? {
+            executor: 'constant-arrival-rate',
+            rate: RATE,
+            timeUnit: '1s',
+            duration: DURATION,
+            preAllocatedVUs: VUS,
+            maxVUs: VUS,
+        } : {
+            executor: 'constant-vus',
+            vus: VUS,
+            duration: DURATION,
+        },
+    },
 };
 
 function username(index) {
@@ -35,7 +65,12 @@ function userIndex() {
     return (exec.vu.idInTest - 1) % USERS;
 }
 
+// Requests that finish after the window are left out: k6 lets them finish (so the backend has no abandoned
+// work left for the next run), but counting them would overstate slow endpoints such as login.
 function record(name, response, expectedStatus) {
+    if (Date.now() - windowStart > TIMED_SECONDS * 1000) {
+        return response;
+    }
     const m = metrics[name];
     m.latency.add(response.timings.duration);
     m.reqs.add(1);
@@ -54,7 +89,7 @@ function loginBody(index) {
 // Tokens and todo ids are fetched before the timed part. Logins run in parallel to keep setup short.
 export function setup() {
     if (SCENARIO === 'login') {
-        return {};
+        return { start: Date.now() };
     }
     const count = Math.min(VUS, USERS);
     const logins = http.batch(Array.from({ length: count }, (_, i) =>
@@ -67,7 +102,7 @@ export function setup() {
     });
     const lists = http.batch(tokens.map((t) => ['GET', `${BASE_URL}/api/todos`, null, auth(t)]));
     const todoIds = lists.map((r) => r.json().slice(0, UPDATE_IDS_PER_USER).map((todo) => todo.id));
-    return { tokens, todoIds };
+    return { tokens, todoIds, start: Date.now() };
 }
 
 function login() {
@@ -153,6 +188,7 @@ if (!scenarios[SCENARIO]) {
 }
 
 export default function (data) {
+    windowStart = data.start;
     const i = userIndex();
     scenarios[SCENARIO](data.tokens?.[i], data.todoIds?.[i]);
 }
@@ -166,7 +202,9 @@ export function handleSummary(data) {
         }
         out[name] = {
             requests: data.metrics[`reqs_${name}`].values.count,
-            rps: data.metrics[`reqs_${name}`].values.rate,
+            // Not k6's own rate, which divides by the whole run: setup logins (2.6 s for 200 users) and the
+            // graceful stop included.
+            rps: data.metrics[`reqs_${name}`].values.count / TIMED_SECONDS,
             failedRate: data.metrics[`failed_${name}`].values.rate,
             latencyMs: latency.values,
         };
@@ -175,10 +213,20 @@ export function handleSummary(data) {
         `${name}: ${r.rps.toFixed(0)} rps, p50 ${r.latencyMs.med.toFixed(2)} ms, ` +
         `p95 ${r.latencyMs['p(95)'].toFixed(2)} ms, p99 ${r.latencyMs['p(99)'].toFixed(2)} ms, ` +
         `failed ${(r.failedRate * 100).toFixed(2)}%`);
-    const files = { stdout: `${SCENARIO}\n  ${lines.join('\n  ')}\n` };
+    const dropped = data.metrics.dropped_iterations?.values.count ?? 0;
+    const header = RATE > 0 ? `${SCENARIO} at ${RATE}/s, ${dropped} dropped` : SCENARIO;
+    const files = { stdout: `${header}\n  ${lines.join('\n  ')}\n` };
     if (__ENV.SUMMARY) {
-        // endedAt marks the end of the timed part, so resource samples can be cut to the same window.
-        files[__ENV.SUMMARY] = JSON.stringify({ scenario: SCENARIO, vus: VUS, endedAt: Date.now(), endpoints: out }, null, 2);
+        // endedAt marks the end of the timed window (not of the graceful stop after it), so resource samples
+        // can be cut to the same window.
+        files[__ENV.SUMMARY] = JSON.stringify({
+            scenario: SCENARIO,
+            vus: VUS,
+            rate: RATE || null,
+            droppedIterations: data.metrics.dropped_iterations?.values.count ?? 0,
+            endedAt: data.setup_data.start + TIMED_SECONDS * 1000,
+            endpoints: out,
+        }, null, 2);
     }
     return files;
 }

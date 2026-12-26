@@ -142,7 +142,7 @@ REST controllers and DTOs in `dev.springvue.web`. All `/api/**` endpoints are au
 
 **Tests**: `cd backend && ./mvnw test`. Integration tests start a throwaway Postgres 16 in Docker (Testcontainers) and run with the `test` profile (`src/test/resources/application-test.yml`), so Docker must be running.
 
-**Scripts**: `./run.sh [args]` runs the backend with the `dev` profile. `./proxy.sh` runs nginx in front of the backend with the login rate limit. `./build.sh` runs frontend install + build and copies `frontend/dist/*` into `backend/src/main/resources/static/`. You can also run Maven from `backend/` and build/copy manually. `scripts/bench/run.sh java` runs the benchmark (see [benchmarks](benchmarks.md#running-it)).
+**Scripts**: `./run.sh [args]` runs the backend with the `dev` profile. `./proxy.sh` runs nginx in front of the backend with the login rate limit. `./build.sh` runs frontend install + build and copies `frontend/dist/*` into `backend/src/main/resources/static/`. You can also run Maven from `backend/` and build/copy manually. `scripts/bench/run.sh java` runs the benchmark (see [benchmarks](benchmarks.md#running-it)), and `scripts/parity/run.sh java` the parity check. `backend/db/migrate.sh` applies the migrations without starting the app, with Flyway's own image at the version Spring Boot ships.
 
 ---
 
@@ -283,7 +283,7 @@ The user lookup is the same on every authenticated request. Rust must match thes
 | `PUT /api/todos/{id}` | 3: user, find by id and user, update. Only 2 if nothing changes (`{}` or the same values): Hibernate skips the update |
 | `DELETE /api/todos/{id}` | 2: user, one `DELETE … WHERE id AND user_id` |
 
-Every todo request also runs in a transaction, which adds a `BEGIN` and a `COMMIT` around its todo queries (`BEGIN READ ONLY` for the two `GET`s). The user lookup runs before it, outside the transaction. Rust must do the same, or it would do less database work per request.
+Every todo request also runs in a transaction, which adds a `BEGIN` and a `COMMIT` around its todo queries (`BEGIN READ ONLY` for the two `GET`s). A create refused at the cap ends with `ROLLBACK` instead. The user lookup runs before it, outside the transaction. Rust must do the same, or it would do less database work per request. The [parity check](benchmarks.md#parity-check) records each request's statements from Postgres's log, and the bench counts queries in every run.
 
 ### Startup checks
 

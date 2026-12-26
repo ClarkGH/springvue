@@ -13,13 +13,39 @@ THRESHOLD_PCT = 10.0
 LATENCY_FLOOR_MS = 1.0
 
 
+def level(cell):
+    """VU count, or the target rate in a rate-mode run."""
+    return cell.get("rate") or cell["vus"]
+
+
 def load(run_dir):
     results = json.loads((Path(run_dir) / "results.json").read_text())
-    cells = {}
+    cells, per_cell = {}, {}
     for cell in results["cells"]:
+        per_cell[(cell["scenario"], level(cell))] = cell
         for name, endpoint in cell["endpoints"].items():
-            cells[(cell["scenario"], cell["vus"], name)] = endpoint
-    return results["config"], cells
+            cells[(cell["scenario"], level(cell), name)] = endpoint
+    return results["config"], cells, per_cell
+
+
+def cost_table(config_a, a, b):
+    """Backend CPU and statements per iteration: the numbers that still compare backends when Postgres is the limit."""
+    lines = ["", "## Cost per iteration", "",
+             "| Scenario | Level | CPU ms A | CPU ms B | Δ CPU | SQL A | SQL B |", "|---|---:|---:|---:|---:|---:|---:|"]
+    order = config_a["run"]["scenarios"]
+    for key in sorted(a.keys() & b.keys(), key=lambda k: (order.index(k[0]) if k[0] in order else 99, k[1])):
+        ca, cb = a[key], b[key]
+        cpu_a, cpu_b = ca.get("backendCpuMsPerIteration"), cb.get("backendCpuMsPerIteration")
+        delta = f"{diff_pct(cpu_a, cpu_b):+.1f}%" if cpu_a and cpu_b is not None else "–"
+        sql_a, sql_b = ca.get("statementsPerIteration"), cb.get("statementsPerIteration")
+        lines.append(f"| {key[0]} | {key[1]} | {fmt(cpu_a)} | {fmt(cpu_b)} | {delta} | {fmt(sql_a)} | {fmt(sql_b)} |")
+    lines.append("")
+    lines.append("SQL per iteration should match; a difference means one backend does different database work.")
+    return lines
+
+
+def fmt(value):
+    return "–" if value is None else f"{value:.2f}"
 
 
 def diff_pct(a, b):
@@ -27,12 +53,13 @@ def diff_pct(a, b):
 
 
 def main():
-    config_a, a = load(sys.argv[1])
-    config_b, b = load(sys.argv[2])
+    config_a, a, cells_a = load(sys.argv[1])
+    config_b, b, cells_b = load(sys.argv[2])
+    level_name = "Rate/s" if config_a.get("mode") == "rate" else "VUs"
     lines = [f"# {config_a['backend']} {config_a['startedAt']} (A) vs {config_b['backend']} {config_b['startedAt']} (B)", "",
              f"Differences are B relative to A; ⚠ marks a difference over {THRESHOLD_PCT:.0f}% "
              f"(and, for latency, at least {LATENCY_FLOOR_MS:.0f} ms).", "",
-             "| Scenario | VUs | Endpoint | rps A | rps B | Δ rps | p50 A | p50 B | Δ p50 | p99 A | p99 B | Δ p99 |",
+             f"| Scenario | {level_name} | Endpoint | rps A | rps B | Δ rps | p50 A | p50 B | Δ p50 | p99 A | p99 B | Δ p99 |",
              "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     flagged = []
     for key in sorted(a.keys() & b.keys(), key=lambda k: (config_a["run"]["scenarios"].index(k[0]), k[1], k[2])):
@@ -62,6 +89,7 @@ def main():
     lines += ["", f"{len(flagged)} of {len(a.keys() & b.keys())} rows differ by more than {THRESHOLD_PCT:.0f}% somewhere."]
     if missing:
         lines.append(f"In only one run: {', '.join(f'{s} {v} {e}' for s, v, e in sorted(missing))}.")
+    lines += cost_table(config_a, cells_a, cells_b)
     text = "\n".join(lines) + "\n"
     if len(sys.argv) > 3:
         Path(sys.argv[3]).write_text(text)

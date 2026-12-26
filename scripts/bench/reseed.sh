@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fresh benchmark database: a new Postgres container, Flyway's schema from the real jar, then seed data.
+# Fresh benchmark database: a new Postgres container, Flyway's schema (backend/db/migrate.sh), then seed data.
 # Usage: scripts/bench/reseed.sh   (BENCH_USERS and BENCH_TODOS change the seed size)
 set -euo pipefail
 
@@ -13,9 +13,6 @@ if (( TODOS >= 1000 )); then
     exit 1
 fi
 
-echo "Building the backend jar..."
-(cd "$ROOT/backend" && ./mvnw -q package -DskipTests)
-
 echo "Starting a fresh $BENCH_DB_IMAGE on 127.0.0.1:$BENCH_DB_PORT..."
 docker rm -f "$BENCH_DB_CONTAINER" >/dev/null 2>&1 || true
 # Host network, not -p: a published port sends every query through docker-proxy, which used 1.4 CPUs on no
@@ -23,7 +20,7 @@ docker rm -f "$BENCH_DB_CONTAINER" >/dev/null 2>&1 || true
 docker run -d --name "$BENCH_DB_CONTAINER" --cpuset-cpus "$BENCH_PG_CPUS" --network host \
     -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=springvue -e PGPORT="$BENCH_DB_PORT" \
     -v "$ROOT/backend/db/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro" \
-    "$BENCH_DB_IMAGE" -c listen_addresses=127.0.0.1 >/dev/null
+    "$BENCH_DB_IMAGE" -c listen_addresses=127.0.0.1 -c shared_preload_libraries=pg_stat_statements >/dev/null
 
 # The image restarts Postgres once after its init scripts, so wait for a real query over TCP, not just a socket.
 ready=false
@@ -39,13 +36,12 @@ if [[ "$ready" != true ]]; then
     exit 1
 fi
 
-echo "Creating the schema (Flyway, then the app exits)..."
-java -jar "$BENCH_JAR" \
-    --spring.profiles.active=dev \
-    --spring.main.web-application-type=none \
-    --spring.main.banner-mode=off \
-    --spring.datasource.url="$BENCH_DB_URL" \
-    --logging.level.root=WARN
+echo "Creating the schema..."
+"$ROOT/backend/db/migrate.sh" "$BENCH_DB_URL" | tail -1
+
+# After Flyway, which refuses a non-empty schema that has no history table yet. Counts every statement the
+# backend sends, so each run shows how many queries a request really costs (sql/ in the run dir).
+docker exec "$BENCH_DB_CONTAINER" psql -q -U postgres -d springvue -c "CREATE EXTENSION pg_stat_statements"
 
 echo "Seeding $USERS users with $TODOS todos each..."
 docker exec -i "$BENCH_DB_CONTAINER" psql -q -U springvue_owner -d springvue \

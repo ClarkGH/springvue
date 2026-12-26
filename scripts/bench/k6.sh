@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # One k6 scenario against a running backend. Usage: scripts/bench/k6.sh <scenario> <vus> <duration> [summary.json]
 # Scenarios: login, list, create, update, delete, mixed. BASE_URL picks the backend (default Java on 8080).
+# RATE=<n> starts n iterations a second instead of looping VUs; <vus> is then the most VUs it may use.
+# bench.js builds the scenario from these env vars; --vus or --duration would replace it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,6 +24,10 @@ fi
 
 mounts=(-v "$ROOT/scripts/bench/k6:/scripts:ro")
 summary_env=()
+load_args=(-e "DURATION=$DURATION")
+if [[ -n "${RATE:-}" ]]; then
+    load_args+=(-e "RATE=$RATE")
+fi
 if [[ -n "$SUMMARY" ]]; then
     mkdir -p "$(dirname "$SUMMARY")"
     SUMMARY="$(cd "$(dirname "$SUMMARY")" && pwd)/$(basename "$SUMMARY")"
@@ -35,4 +41,4 @@ docker run --rm --name "$BENCH_K6_CONTAINER" --cpuset-cpus "$BENCH_K6_CPUS" \
     --network host --user "$(id -u):$(id -g)" "${mounts[@]}" \
     -e BASE_URL="${BASE_URL:-http://127.0.0.1:8080}" -e SCENARIO="$SCENARIO" -e VUS="$VUS" -e USERS="$USERS" \
     "${summary_env[@]}" \
-    "$BENCH_K6_IMAGE" run --quiet --vus "$VUS" --duration "$DURATION" /scripts/bench.js
+    "$BENCH_K6_IMAGE" run --quiet "${load_args[@]}" /scripts/bench.js

@@ -1,0 +1,32 @@
+[
+  {
+    "case": "unknown path",
+    "field": "body",
+    "reason": "Java's detail (\"No static resource api/nope.\") names Spring's static file handler, which Rust doesn't have. docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "login, text/json",
+    "field": "status",
+    "reason": "Actix accepts any */json type and Spring refuses text/json, until a custom extractor closes it. docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "login, text/json",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "login, upper case path",
+    "field": "status",
+    "reason": "Java's 403 comes from its page chain, which only exists because Java serves the Vue app; Rust serves the API only. docs/decisions.md#project-decisions."
+  },
+  {
+    "case": "login, upper case path",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "login, upper case path",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  }
+]

@@ -10,9 +10,7 @@ One Spring and one Actix(WIP) server/API hosting similar CRUD applications.
 
 Benchmarking and performance.
 
-Strengthening web architecture skills. I can work with spring java controllers and am solid in javascript.
-
-Rust is new territory.
+Strengthening web architecture skills and reviewing simple CRUD application benchmarking. First benchmarked comparison will be Spring vs Actix.
 
 This means:
 
@@ -20,6 +18,7 @@ This means:
 - A design document (wowsers!).
 - Cobbled together code (hurray!).
 - Half awake dad humor (word.).
+- Figuring out the trade-offs, myself (head hurty time).
 
 ## What?
 
@@ -72,6 +71,8 @@ sudo -u postgres psql -d springvue -c "DROP OWNED BY springvue;"
 sudo -u postgres psql -c "DROP ROLE springvue;"
 ```
 
+Java creates the tables when it starts. To create them without Java (say, to run only the Rust backend), run `backend/db/migrate.sh`, which uses Flyway's Docker image.
+
 ### Config & secrets
 
 `./run.sh` uses the `dev` profile, which holds a dev DB password and JWT secret, since this project is not currently planned to be hosted on a public service. Run Maven directly without a profile and there are no defaults for the DB password or JWT secret: set them via env vars or a local config file.
@@ -107,6 +108,8 @@ cd backend && ./mvnw test
 ```
 
 Tests run against a throwaway Postgres in Docker (Testcontainers), so your dev database is never touched.
+
+`scripts/parity/run.sh java` sends the backend every case in the API contract and records the answers, so Java and Rust can be diffed. Details: [docs/benchmarks.md](docs/benchmarks.md#parity-check).
 
 ### Benchmark
 

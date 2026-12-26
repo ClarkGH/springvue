@@ -23,7 +23,7 @@ Implementation details for the Actix-web backend. See [General design](design.md
 
 ## Schema
 
-Rust uses the same `springvue` database and the tables Flyway creates (`backend/src/main/resources/db/migration/`). It runs no migrations, so the two backends can't drift apart. Java must have started once before Rust; at startup Rust checks that the tables exist and exits with a clear message if they don't.
+Rust uses the same `springvue` database and the tables Flyway creates (`backend/src/main/resources/db/migration/`). It runs no migrations, so the two backends can't drift apart. The migrations must have run before Rust starts: start Java once, or run `backend/db/migrate.sh`, which applies them with Flyway's own image. At startup Rust checks that the tables exist and exits with a clear message if they don't.
 
 **Database role**: log in as `springvue_app`, the runtime role from `backend/db/roles.sql`, never the schema owner. Keep credentials in `.env`.
 
@@ -99,7 +99,7 @@ rust-backend/
 
 ## Errors
 
-Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{ "detail"?, "status", "title" }`, `application/problem+json`): 400, 401, 404, 405 (with `Allow`), 409, 413 and 415 (with `Accept`) as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text. Unknown `/api` paths get a 404 without Java's Spring-specific detail. See [decisions](decisions.md#rust-backend).
+Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{ "detail"?, "status", "title" }`, `application/problem+json`): 400, 401, 404, 405 (with `Allow`), 409, 413 and 415 (with `Accept`) as in the [API contract](design.md#api-contract), and a generic 500 that never echoes error text. Unknown `/api` paths get a 404 without Java's Spring-specific detail. Java's `Allow` order changes between runs, so only the methods have to match. See [decisions](decisions.md#rust-backend), and [what's worth copying](decisions.md#architecture-review) before copying more of Spring.
 
 **Headers on every response.** Java's API responses all carry Spring Security's defaults, so Rust sends the same six on every response, errors included (actix's `DefaultHeaders` middleware). It adds a header only if the response doesn't have it yet. Handler and extractor errors pass through it as responses, but an error *returned* by a middleware inside it skips it, so auth and size checks must answer with a response, not an `Err` (checked in actix-web 4.22.0 source). No CSP, Referrer-Policy or Permissions-Policy: those are for pages, and Rust serves none.
 
@@ -140,6 +140,7 @@ Both kinds of 415 carry `Accept: application/json, application/*+json`. Accepted
 - **Run**: `cargo run` from `rust-backend/`. Server binds to port **8081**, so it can run next to Spring on 8080. API only: Rust doesn't serve the Vue app.
 - **With frontend**: Same Postgres DB as Java. For dev, run Vue via `cd frontend && pnpm dev` and point the Vite proxy at `http://localhost:8081`. The proxy keeps everything on one origin, so no CORS is needed; never add a permissive CORS layer.
 - **Smoke-test**: Log in, list todos, create/update/delete via the Vue app to validate the API contract and config.
+- **Parity**: once the todo handlers exist, `scripts/parity/run.sh rust`, then diff against Java's results ([benchmarks](benchmarks.md#parity-check)). It also checks each request sends the same statements as Java, `BEGIN` and `COMMIT` included; for example, a create refused at the cap ends with `ROLLBACK`.
 
 ---
 

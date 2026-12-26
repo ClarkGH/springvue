@@ -27,9 +27,9 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 
 **What it does:**
 
-1. Builds the jar and starts a fresh Postgres 16: Flyway's schema, then 200 users with 100 todos each.
+1. Builds the jar and starts a fresh Postgres 16: Flyway's schema (applied by Flyway's own image, [`backend/db/migrate.sh`](../backend/db/migrate.sh)), then 200 users with 100 todos each.
 2. Starts the backend with the `dev,bench` profiles. [`application-bench.yml`](../backend/src/main/resources/application-bench.yml) fixes the thread and pool settings Rust has to copy.
-3. For every round, scenario and concurrency level: a 10 s warm-up that's thrown away, then a timed 30 s k6 run while CPU and memory are sampled.
+3. For every round, scenario and concurrency level: a 10 s warm-up that's thrown away, then a timed 30 s k6 run while CPU and memory are sampled and Postgres counts the queries (`pg_stat_statements`).
 4. Writes `summary.md` and `results.json`. Every number is the median of 3 rounds.
 
 | Setting | Default | Env var |
@@ -40,20 +40,48 @@ Rules and conditions for comparing performance between the [Rust (Actix)](rust.m
 | Scenarios | login, list, create, update, delete, mixed | `BENCH_SCENARIOS` |
 | Seed | 200 users × 100 todos | `BENCH_USERS` / `BENCH_TODOS` |
 | CPUs: backend / Postgres / k6 | `0-3,8-11` / `4,5,12,13` / `6,7,14,15` | `BENCH_BACKEND_CPUS` / `BENCH_PG_CPUS` / `BENCH_K6_CPUS` |
+| JVM flags | `-Xmx1g -XX:+UseG1GC` | `BENCH_JVM_FLAGS` |
+| Fixed-rate run (see below) | off | `BENCH_RATES_FROM` / `BENCH_RATE_PCTS` (50, 80) |
 
 The default CPU split is for an 8-core, 16-thread CPU where threads n and n+8 share a core. On another CPU, set the three CPU variables so each process gets whole cores (`lscpu -e` shows which threads share one).
 
-**Scenarios:** each endpoint on its own, plus `mixed`, where every user repeats 7 lists, 1 create, 1 update and 1 delete.
+**Scenarios:** each endpoint on its own, plus `mixed`, where every user repeats 7 lists, 1 create, 1 update and 1 delete. `create` deletes each todo it makes, and `delete` first makes the todo it deletes, so no user nears the 1,000 cap; their rps is the rate of that pair, not of one endpoint.
 
 **Reading the report:**
 
 - **rps by round:** the median hides one odd round. If two rounds disagree, rerun that cell.
+- **rps** counts the requests that finished inside the timed 30 s, which starts once k6 has logged every user in. k6's own rate divides by the whole run, setup included, and counts requests that finish after the deadline; before 2026-12-26 that read up to 8% low at 200 VUs. Slow requests still in flight at the deadline are allowed to finish but aren't counted, so the backend has nothing left over for the next run.
+- **CPU ms / iter:** backend CPU time per iteration. When Postgres is the limit, both backends top out at the same rps, and this still shows which one does the work more cheaply. For login it's roughly one bcrypt hash, so login compares the bcrypt libraries more than the frameworks.
+- **SQL / iter:** queries the backend sent per iteration. Both backends should match. It reads a little high where requests are slow (about 1.06 for login at 200 VUs), since requests that finish after the window still send their queries. `BEGIN` and `COMMIT` are left out, because `pg_stat_statements` misses a `COMMIT` sent as a prepared statement, which is how Java's driver sends it; the [parity check](#parity-check) covers those.
+- **⚠ in Postgres CPU:** Postgres used 3 of its 4 CPUs or more, so it may have capped that row. Compare CPU ms / iter there, not rps.
 - **⚠ in k6 CPU:** the load generator may have been the limit, not the backend.
 - **⚠ in Other CPU:** other programs (a browser, say) used a full CPU or more. Check that row's rounds.
 
-**Comparing two runs:** `python3 scripts/bench/compare.py <run A> <run B>` marks rows that differ by more than 10%. Latency also has to move by at least 1 ms, since at 1 VU a 0.5 ms wobble is already 25%. Two Java runs on the same machine agreed within 5% on 44 of 45 rows.
+**Fixed-rate runs:** with a set number of VUs, each one waits for its answer before sending the next request, so a faster backend also gets more load, and p99s at the same VU count aren't measured at the same load. `BENCH_RATES_FROM=<a VU run> scripts/bench/run.sh java` sends fixed rates instead: 50% and 80% of each scenario's peak in that run. Give Rust the same Java run, so both get exactly the same rates. "Dropped" counts iterations k6 couldn't start on time; any at all means the backend fell behind.
+
+**Memory:** Java's RSS mostly shows how far `-Xmx` lets its heap grow (about 1.2 GB under `-Xmx1g`). For a fair memory comparison, also run Java with a smaller heap, such as `BENCH_JVM_FLAGS="-Xmx256m -XX:+UseG1GC"`, and report the smallest heap that keeps the rps.
+
+**Comparing two runs:** `python3 scripts/bench/compare.py <run A> <run B>` marks rows that differ by more than 10%, and lists CPU ms and SQL per iteration side by side. Latency also has to move by at least 1 ms, since at 1 VU a 0.5 ms wobble is already 25%. Two Java runs on the same machine agreed within 5% on 44 of 45 rows.
 
 Those runs were on a developer's desktop with other programs open, so an isolated machine should give steadier numbers. That's good enough for now: Java and Rust get rerun together once the Rust backend is further along.
+
+---
+
+## Parity check
+
+The benchmark is only fair if both backends do the same work, so `scripts/parity/run.sh java` sends one backend 95 requests and records what comes back. It covers every case in the [API contract](design.md#api-contract), the bad tokens and inputs from the [security review](security-review.md), and odd paths and methods.
+
+```bash
+scripts/parity/run.sh java     # about a minute; Rust once it's built
+python3 scripts/parity/parity.py diff scripts/parity/results/java.json scripts/parity/results/rust.json scripts/parity/accepted.json
+```
+
+**Needs:** Linux, Docker, Java 17+ and Python 3, with ports 8080 and 55433 free.
+
+- Each run gets a fresh Postgres with fixed data ([`seed.sql`](../scripts/parity/seed.sql)), so ids and bodies come out the same every time. Two Java runs give identical results.
+- Every case records the status, the headers the contract sets, the body byte for byte (tokens and the time a todo was just created are masked), and the statements the request sent, `BEGIN` and `COMMIT` included, read from Postgres's statement log.
+- A status that breaks the contract fails the run. `diff` lists every other difference, except those in [`accepted.json`](../scripts/parity/accepted.json), each with its reason.
+- Java's `Allow` header changes order between runs, so it's compared as a set of methods.
 
 ---
 

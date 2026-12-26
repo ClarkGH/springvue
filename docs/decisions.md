@@ -9,7 +9,7 @@ Made 2026-12-05, before any fixes. These shape both backends.
 | Decision | Why | Cost |
 |----------|-----|------|
 | **k6** for load testing (not oha) | Scenarios in JavaScript, mixed workloads, JSON summaries. | Heavier tool to install and learn. |
-| **Rust reuses Flyway's schema**; no sqlx migrations | Both backends hit exactly the same tables and indexes, so the comparison is fair. | Rust can't start on a fresh database until Java has run once. Only one backend runs at a time. |
+| **Rust reuses Flyway's schema**; no sqlx migrations | Both backends hit exactly the same tables and indexes, so the comparison is fair. | Rust can't start on a fresh database until the migrations have run, from Java or from `backend/db/migrate.sh`. Only one backend runs at a time. |
 | **Login rate limit at a reverse proxy** (S4), not in either app | Both backends stay identical, and benchmarks hit them directly without a "benchmark mode". | Running a backend without the proxy means no rate limit at all. |
 | **Cap todos at 1,000 per user** (S6), paginate later | Keeps the API and frontend stable while the benchmarks run. | The list endpoint still returns up to 1,000 rows at once. |
 | **Trim Unicode whitespace** in titles | A title of only non-breaking spaces looks blank to a user, so it should count as blank. | Java needs a helper: `trim()`, `strip()` and `isBlank()` all miss U+00A0. |
@@ -161,6 +161,23 @@ Made 2026-12-06 while building the bench (Phase 2).
 | **Fixed pool of 10, 200 Tomcat threads, no virtual threads** | Written out in `application-bench.yml` so Rust copies numbers, not Boot's defaults. | Not tuned. A different pool size might be faster for both backends. |
 | **Compare flags at 10%, and latency must also move 1 ms** | Small latencies swing by large percentages: at 1 VU, 0.5 ms is 25%. | A real change under 10% goes unflagged. |
 | **Path variables named explicitly** (`@PathVariable("id")`) | Spring 7.1.0 looks parameter names up lazily, with a race. The first concurrent calls to a handler could get a 500. | None. |
+
+## Architecture review
+
+Made 2026-12-26, after a review of how the benchmark measures and how parity is checked.
+
+| Decision | Why | Cost |
+|----------|-----|------|
+| **Flyway's own image applies the migrations** outside Java (`backend/db/migrate.sh`), pinned to the Flyway version Spring Boot ships | One migration tool everywhere: the bench, the parity check, Rust's tests and Rust-only setups no longer start the jar, and V2 (which needs Flyway's history table) runs the same way. Java's own Flyway accepts a database it migrated. | One more pinned image, with 180 scanner findings accepted (it only runs locally; see the [security review](security-review.md#flyway-image-2026-12-26)). Its version has to move with Spring Boot's. |
+| **rps counts requests that finish inside the timed window** | k6's own rate also counts setup, when every user logs in, which read up to 8% low at 200 VUs, by an amount that depends on each backend's login speed. Requests still running at the deadline finish but aren't counted: counting them overstated login by about 6%, and cutting them instead left the backend busy with abandoned logins at the start of the next run. | The script keeps its own window from the end of setup. With 200 logins finishing in waves, a 30 s login cell can still move by about 5%; every other scenario by well under 1%. |
+| **`create` and `delete` reported as cycles** | Each measured request comes with an unmeasured one that keeps the todo count level, so their rps is the pair's rate. | No per-endpoint throughput for those two; their latency is still per endpoint. |
+| **Fixed-rate runs** at 50% and 80% of a Java run's peak | With a fixed number of VUs, a faster backend also gets more load, so p99s aren't compared at the same load. | Extra runs, and the rates come from one Java run, so they're only as good as that run. |
+| **CPU ms per iteration, and a ⚠ when Postgres uses 3 of its 4 CPUs** | Postgres has 2 cores; if both backends hit its limit, rps shows a tie. CPU per iteration still compares them. | A rule of thumb, like the k6 flag. |
+| **Queries counted by `pg_stat_statements`, without `BEGIN` and `COMMIT`** | Shows in every run that both backends send the same queries. It misses a `COMMIT` sent as a prepared statement (Java's driver does that), so counting transaction lines would favor one driver. | A little overhead in Postgres, the same for both. The transaction lines are checked by the parity check instead. |
+| **Login read as a bcrypt comparison** | About 112 rps on 8 CPUs is close to what the CPUs can hash at cost 10. | Login gets its own section in the write-up, outside the framework charts. |
+| **A parity check now**, before the Rust auth and todo phases | The fairness rules lived only in prose. Run against Java first, it shows what Rust has to match, and each Rust phase turns more of it green. | 95 cases to keep in step with the contract. |
+| **Copy Java only where it matters**: the status, the JSON keys, the text the frontend shows, or the database work per request | The benchmark never hits error paths, so copying more of Spring's formatting only adds code. Everything else goes on the accepted list with a reason. | More entries on the accepted list. The 415 echo and key order already copied stay. |
+| **`Allow` compared as a set of methods** | Java sends the same methods in a different order from run to run. | None. |
 
 ## Rust backend
 

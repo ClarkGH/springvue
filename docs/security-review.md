@@ -263,7 +263,11 @@ The proxy's nginx image (pinned in `proxy.sh`) gets its own scan. The scanner ca
 ```bash
 mkdir -p /tmp/nginx-scan && docker save nginx:1.30.9-alpine -o /tmp/nginx-scan/nginx.tar
 docker run --rm -v /tmp/nginx-scan:/img:ro ghcr.io/google/osv-scanner:v2.7.1 scan image --archive /img/nginx.tar
-``` Advisories checked and found not to affect us are listed in `rust-backend/.cargo/audit.toml` with their reason, so a clean run means nothing new was found. Recheck that list whenever `Cargo.lock` changes.
+```
+
+Flyway's image (pinned in `backend/db/migrate.sh`) is scanned the same way: `docker save flyway/flyway:12.11.0-alpine`, then `scan image` on that file.
+
+Advisories checked and found not to affect us are listed in `rust-backend/.cargo/audit.toml` with their reason, so a clean run means nothing new was found. Recheck that list whenever `Cargo.lock` changes.
 
 ### Results
 
@@ -308,6 +312,18 @@ The four advisories are in the ignore list above. After the `time` swap, `cargo 
 | `zlib` 1.3.2 | 1, critical | No: nginx uses zlib only for gzip, which the image's config leaves off. |
 
 Recheck when a newer nginx image is pinned.
+
+### Flyway image (2026-12-26)
+
+`flyway/flyway:12.11.0-alpine` applies the migrations for the bench, the parity check and Rust-only setups. It's pinned to the Flyway version Spring Boot ships, so both write the same migration history. 180 advisories in 41 packages:
+
+| Where | Advisories | Affects us? |
+|-------|-----------|-------------|
+| Bundled Java libraries: netty, Jackson 2 and 3, Apache HttpClient, Guava, lz4, org.json | 98 | No: Flyway bundles them for features and databases beyond ours. Here it only reads two SQL files and talks to a local Postgres, and it opens no port. |
+| Drivers for other databases (MariaDB, SQL Server, Cassandra) | 6 | No: never loaded for a Postgres URL. |
+| Alpine base: openssl, expat, sqlite, busybox, gnutls, zlib and 4 more | 76 | No: nothing listens on a port. The container runs for a few seconds on this machine, connects to a local Postgres, and its inputs are our own files. |
+
+Counted per package version, so an advisory that hits two versions of a library counts twice. Accepted while the image only runs locally; recheck when the Flyway version changes with Spring Boot.
 
 ### Scanner false positives
 
