@@ -71,6 +71,7 @@ rust-backend/**/*.rs.bk
 
 # Benchmark runs: machine-specific, so reviewers make their own with scripts/bench/run.sh
 /scripts/bench/results/
+/scripts/parity/results/
 
 # Private working plan and decision log
 /PLAN.md
