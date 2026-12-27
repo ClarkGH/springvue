@@ -268,3 +268,9 @@ mod tests {
         }
     }
 }
+
+impl From<sqlx::Error> for AppError {
+    fn from(e: sqlx::Error) -> Self {
+        todo!()
+    }
+}

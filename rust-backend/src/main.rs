@@ -10,6 +10,8 @@ use error::AppError;
 
 mod config;
 mod error;
+mod db;
+mod models;
 
 const BIND: (&str, u16) = ("127.0.0.1", 8081);
 const MAX_BODY_BYTES: usize = 16 * 1024;
@@ -37,6 +39,14 @@ fn load_config() -> Config {
             std::process::exit(1);
         }
     }
+}
+
+async fn connect_db(database_url: &str) -> sqlx::PgPool {
+    todo!()
+}
+
+async fn seed_dev(pool: &sqlx::PgPool) {
+    todo!()
 }
 
 // Spring Security's defaults on Java's API responses (checked with curl, 2026-12-18).
@@ -139,8 +149,16 @@ fn is_quoted(s: &str) -> bool {
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     init_logging();
-    // Built once, outside the closure: the closure runs once per worker thread.
+
     let config = web::Data::new(load_config());
+    let pool = connect_db(&config.database_url).await;
+
+    if config.dev {
+        seed_dev(&pool).await;
+    }
+
+    let pool = web::Data::new(pool);
+
     log::info!("listening on http://{}:{}", BIND.0, BIND.1);
     HttpServer::new(move || {
         App::new()
