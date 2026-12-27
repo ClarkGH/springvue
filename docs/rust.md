@@ -139,6 +139,7 @@ Both kinds of 415 carry `Accept: application/json, application/*+json`. Accepted
 
 - **Run**: `cargo run` from `rust-backend/`. Server binds to port **8081**, so it can run next to Spring on 8080. API only: Rust doesn't serve the Vue app.
 - **With frontend**: Same Postgres DB as Java. For dev, run Vue via `cd frontend && pnpm dev` and point the Vite proxy at `http://localhost:8081`. The proxy keeps everything on one origin, so no CORS is needed; never add a permissive CORS layer.
+- **Lint**: `cargo clippy --all-targets`, with the rules in `Cargo.toml`'s `[lints]` table; format with rustfmt's defaults. `unwrap` is denied because a panic drops the request; tests may use `expect`.
 - **Smoke-test**: Log in, list todos, create/update/delete via the Vue app to validate the API contract and config.
 - **Parity**: once the todo handlers exist, `scripts/parity/run.sh rust`, then diff against Java's results ([benchmarks](benchmarks.md#parity-check)). It also checks each request sends the same statements as Java, `BEGIN` and `COMMIT` included; for example, a create refused at the cap ends with `ROLLBACK`.
 

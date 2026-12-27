@@ -4,6 +4,7 @@ use time::OffsetDateTime;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UserId(pub i64);
 
+// No Debug: it would print password_hash into any log line that formats a User.
 #[derive(FromRow)]
 pub struct User {
     pub id: i64,

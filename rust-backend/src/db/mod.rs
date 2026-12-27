@@ -13,6 +13,7 @@ pub enum StartupError {
 }
 
 impl fmt::Display for StartupError {
+    // Never prints DATABASE_URL: it holds the password.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         todo!()
     }

@@ -133,6 +133,12 @@ impl ResponseError for AppError {
     }
 }
 
+impl From<sqlx::Error> for AppError {
+    fn from(e: sqlx::Error) -> Self {
+        todo!()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,11 +272,5 @@ mod tests {
             assert!(!line.contains('\n'), "{line}");
             assert!(line.contains(r"\nFAKE LOG LINE"), "{line}");
         }
-    }
-}
-
-impl From<sqlx::Error> for AppError {
-    fn from(e: sqlx::Error) -> Self {
-        todo!()
     }
 }

@@ -9,8 +9,8 @@ use config::Config;
 use error::AppError;
 
 mod config;
-mod error;
 mod db;
+mod error;
 mod models;
 
 const BIND: (&str, u16) = ("127.0.0.1", 8081);
@@ -163,6 +163,7 @@ async fn main() -> std::io::Result<()> {
     HttpServer::new(move || {
         App::new()
             .app_data(config.clone())
+            .app_data(pool.clone())
             .app_data(json_config())
             .wrap(api_headers())
     })

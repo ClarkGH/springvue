@@ -13,11 +13,19 @@ pub async fn count(conn: &mut PgConnection, owner: UserId) -> Result<i64, sqlx::
     todo!()
 }
 
-pub async fn insert(conn: &mut PgConnection, owner: UserId, title: &str) -> Result<Todo, sqlx::Error> {
+pub async fn insert(
+    conn: &mut PgConnection,
+    owner: UserId,
+    title: &str,
+) -> Result<Todo, sqlx::Error> {
     todo!()
 }
 
-pub async fn find(conn: &mut PgConnection, owner: UserId, id: i64) -> Result<Option<Todo>, sqlx::Error> {
+pub async fn find(
+    conn: &mut PgConnection,
+    owner: UserId,
+    id: i64,
+) -> Result<Option<Todo>, sqlx::Error> {
     todo!()
 }
 
