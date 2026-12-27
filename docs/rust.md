@@ -45,31 +45,36 @@ rust-backend/
     │   └── middleware.rs # AuthUser extractor: Bearer token → user lookup → user id
     ├── db/
     │   ├── mod.rs       # Pool, schema check
-    │   └── user.rs      # User lookup, dev seed
+    │   ├── users.rs     # User lookup, dev seed
+    │   ├── todos.rs     # Todo queries, each filtered by owner
+    │   └── test_db.rs   # Tests only: throwaway Postgres with roles and migrations
     ├── handlers/
     │   ├── mod.rs
-    │   ├── auth.rs      # POST /api/auth/login
-    │   └── todos.rs     # CRUD /api/todos
-    └── models.rs        # User, Todo, DTOs (serde)
+    │   ├── auth.rs      # POST /api/auth/login, with its DTOs
+    │   └── todos.rs     # CRUD /api/todos, with its DTOs
+    └── models.rs        # User, Todo, UserId: database rows
 ```
 
 ---
 
 ## Models and DTOs
 
-- **User**: `id`, `username`, `password_hash`, `created_at`. Use `sqlx::FromRow` for DB mapping.
+- **User**: `id`, `username`, `password_hash`, `created_at`. Use `sqlx::FromRow` for DB mapping. No `Debug`, so a log line can't print the hash.
 - **Todo**: `id`, `title`, `completed`, `created_at`, `user_id`. Same.
-- **DTOs**: Request/response structs with `serde::Serialize` / `Deserialize`. Use `#[serde(rename_all = "camelCase")]` (e.g. `createdAt`) so JSON matches the [API contract](design.md#api-contract). `LoginRequest` / `LoginResponse`, `CreateTodoRequest`, `UpdateTodoRequest` (`title`, `completed` optional), and a todo response DTO.
+- **UserId**: the owner's id as its own type, so a todo id can't be passed where the owner belongs.
+- **DTOs** (next to their handlers): Request/response structs with `serde::Serialize` / `Deserialize`. Use `#[serde(rename_all = "camelCase")]` (e.g. `createdAt`) so JSON matches the [API contract](design.md#api-contract). `LoginRequest` / `LoginResponse`, `CreateTodoRequest`, `UpdateTodoRequest` (`title`, `completed` optional), and a todo response DTO.
 
 ---
 
 ## DB layer
 
-- Create a `PgPool` from `DATABASE_URL` with the same pool size and acquire timeout as Java's Hikari settings (`application-bench.yml`: 10 connections, all opened at startup, 5 s wait), check the schema exists, and inject the pool via `web::Data`.
+- Create a `PgPool` from `DATABASE_URL` with the same pool size and acquire timeout as Java's Hikari settings (`application-bench.yml`: 10 connections, all opened at startup, 5 s wait), check the schema exists, and inject the pool via `web::Data`. sqlx's ping before every acquire is off: Hikari skips its check for connections used in the last 500 ms, so under load Java never pays that round trip.
 - **User**: “Find by username” query; used at login and, once per request, by the auth extractor.
 - **Todos**: every query takes the user id and filters on it in SQL (`AND user_id = $2`); no query loads a todo by id alone. Bound parameters only, never `format!`. Same query count as Java: create = count + insert, update = select + update, delete = one `DELETE … WHERE id = $1 AND user_id = $2`. An update that changes nothing skips the `UPDATE`, like Hibernate; an `UPDATE` that hits 0 rows means the todo was just deleted, so 404.
 - **Transactions**: the same as Java, so both do the same database work: `BEGIN`/`COMMIT` around every request's todo queries, read-only for list and get, with the user lookup outside. Read-only ones start with `pool.begin_with("BEGIN READ ONLY")` (in sqlx 0.8.6). sqlx waits for Postgres to answer `BEGIN` before it sends the first query, so that's one extra round trip per request; Java's driver is believed to send the two together [VERIFY before the comparison runs].
-- **Dev seed**: Only when `RUST_ENV=dev`: if no user `user` exists, insert one with `bcrypt::hash("password", 10)` and log that it did.
+- **Dev seed**: Only when `RUST_ENV=dev`: if no user `user` exists, insert one with a cost-10 bcrypt hash of `password` in Java's `$2a$` format, so it logs in on both backends, and log that it did.
+- **Timestamps**: `created_at` comes from Postgres's `now()` in the insert; Java sets it in the app. Either way it's stored to the microsecond.
+- **Tests**: the db tests start a throwaway `postgres:16-alpine` with testcontainers, run `roles.sql` and `backend/db/migrate.sh`, and connect as `springvue_app`, so `cargo test` needs Docker. One container per test; each is removed when the test ends.
 
 ---
 

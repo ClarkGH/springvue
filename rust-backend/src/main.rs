@@ -42,11 +42,29 @@ fn load_config() -> Config {
 }
 
 async fn connect_db(database_url: &str) -> sqlx::PgPool {
-    todo!()
+    let ready = async {
+        let pool = db::connect(database_url).await?;
+        db::check_schema(&pool).await?;
+        Ok::<_, db::StartupError>(pool)
+    };
+    match ready.await {
+        Ok(pool) => pool,
+        Err(e) => {
+            log::error!("{e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 async fn seed_dev(pool: &sqlx::PgPool) {
-    todo!()
+    match db::users::seed_dev_user(pool).await {
+        Ok(true) => log::info!("created the dev user \"user\""),
+        Ok(false) => {}
+        Err(e) => {
+            log::error!("could not create the dev user: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 // Spring Security's defaults on Java's API responses (checked with curl, 2026-12-18).

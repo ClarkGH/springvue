@@ -135,7 +135,7 @@ impl ResponseError for AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(e: sqlx::Error) -> Self {
-        todo!()
+        AppError::Internal(e.to_string())
     }
 }
 
@@ -245,6 +245,15 @@ mod tests {
         let (_, _, body) = respond(AppError::Internal(cause.into())).await;
         assert!(!body.contains("springvue_app"), "{body}");
         assert!(!body.contains("password"), "{body}");
+    }
+
+    #[actix_web::test]
+    async fn database_errors_become_a_bare_500() {
+        let error = AppError::from(sqlx::Error::RowNotFound);
+        assert!(error.to_string().contains("no rows returned"), "{error}");
+        let (status, _, body) = respond(error).await;
+        assert_eq!(status, 500);
+        assert_eq!(body, r#"{"status":500,"title":"Internal Server Error"}"#);
     }
 
     #[test]

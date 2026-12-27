@@ -15,7 +15,7 @@ pub struct User {
 
 impl User {
     pub fn user_id(&self) -> UserId {
-        todo!()
+        UserId(self.id)
     }
 }
 
