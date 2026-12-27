@@ -18,3 +18,10 @@ time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 [dev-dependencies]
 testcontainers = "0.29.2"
 testcontainers-modules = { version = "0.16.0", features = ["postgres"] }
+
+# Unwrap and expect panic the worker on bad input; tests may still expect (clippy.toml).
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
