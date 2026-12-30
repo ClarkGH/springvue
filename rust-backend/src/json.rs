@@ -7,7 +7,7 @@ use crate::error::AppError;
 
 pub struct ApiJson<T>(pub T);
 
-imp<T: DeserializeOwned + 'static> FromRequest for ApiJson<T> {
+impl<T: DeserializeOwned + 'static> FromRequest for ApiJson<T> {
     type Error = AppError;
     type Future = Pin<Box<dyn Future<Output = Result<Self, AppError>>>>;
 

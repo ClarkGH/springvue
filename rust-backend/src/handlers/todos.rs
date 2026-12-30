@@ -1,5 +1,5 @@
-use actix_web::{HttpRequest, HttpResponse, error::Patherror, web};
-use serde::{Deserialize, Serialize}
+use actix_web::{HttpRequest, HttpResponse, error::PathError, web};
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
@@ -9,7 +9,7 @@ use crate::json::ApiJson;
 use crate::models::Todo;
 
 const MAX_TODOS: i64 = 1000;
-const MAX_TITLE_CHRAS: usize = 255;
+const MAX_TITLE_CHARS: usize = 255;
 
 #[derive(Deserialize)]
 pub struct CreateTodoRequest {
