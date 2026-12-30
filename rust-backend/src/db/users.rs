@@ -5,7 +5,7 @@ use crate::models::User;
 const DEV_USERNAME: &str = "user";
 const DEV_PASSWORD: &str = "password";
 // Java's BCryptPasswordEncoder(10) writes $2a$, so hashes made by either backend log in on both.
-const BCRYPT_COST: u32 = 10;
+pub const BCRYPT_COST: u32 = 10;
 
 pub async fn find_by_username(pool: &PgPool, username: &str) -> Result<Option<User>, sqlx::Error> {
     sqlx::query_as("SELECT id, username, password_hash, created_at FROM users WHERE username = $1")

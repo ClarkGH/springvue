@@ -185,7 +185,13 @@ async fn main() -> std::io::Result<()> {
 
     let pool = web::Data::new(pool);
     let jwt = web::Data::new(JwtKeys::new(&config.jwt_secret, config.jwt_lifetime));
-    let dummy_hash = web::Data::new(DummyHash::generate());
+    let dummy_hash = match DummyHash::generate() {
+        Ok(hash) => web::Data::new(hash),
+        Err(e) => {
+            log::error!("could not make the login dummy hash: {e}");
+            std::process::exit(1);
+        }
+    };
 
     log::info!("listening on http://{}:{}", BIND.0, BIND.1);
     HttpServer::new(move || {

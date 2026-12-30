@@ -39,10 +39,11 @@ rust-backend/
     ├── main.rs          # Build app, mount routes, run server
     ├── config.rs        # DB URL, JWT secret, etc. from env
     ├── error.rs         # AppError → ProblemDetail responses
+    ├── body_limit.rs    # 413 for bodies over 16 KB, before auth
     ├── auth/
     │   ├── mod.rs
     │   ├── jwt.rs       # Generate / validate JWT
-    │   └── middleware.rs # AuthUser extractor: Bearer token → user lookup → user id
+    │   └── middleware.rs # Auth check before routing; AuthUser extractor for handlers
     ├── db/
     │   ├── mod.rs       # Pool, schema check
     │   ├── users.rs     # User lookup, dev seed
@@ -80,9 +81,10 @@ rust-backend/
 
 ## Auth
 
-- **Login** (`POST /api/auth/login`): Parse `{ username, password }`. 400 if missing/blank, the username is over 255 characters or contains a NUL, or the password is over 72 bytes. Match Java's username rules: trim and check for blank with `trim_matches(|c| c <= ' ')`, not `str::trim()`, which also strips non-breaking spaces; count the 255 before trimming with `encode_utf16().count()`. Look up the user; `bcrypt::verify` against the user's hash, or a dummy hash made at startup if the user doesn't exist, inside `web::block`; 401 if not found or mismatch. Issue JWT (`sub` = username, `iat`, `exp`, `iss` = `springvue`, `aud` = `springvue-api`) via `jsonwebtoken`, return `{ token, username }`.
+- **Login** (`POST /api/auth/login`): Parse `{ username, password }`. 400 if missing/blank, the username is over 255 characters or contains a NUL, or the password is over 72 bytes. Match Java's username rules: trim and check for blank with `trim_matches(|c| c <= ' ')`, not `str::trim()`, which also strips non-breaking spaces; count the 255 before trimming with `encode_utf16().count()`. Look up the user; `bcrypt::verify` against the user's hash, or a dummy hash made at startup if the user doesn't exist, inside `web::block`; 401 if not found or mismatch. Issue JWT (`sub` = username, `iat`, `exp`, `iss` = `springvue`, `aud` = `springvue-api`) via `jsonwebtoken`, return `{ token, username }` with the stored username. A stored hash bcrypt can't read is a 401, like Java's `matches`.
+- **Token shape**: the same as jjwt 0.12.7's (checked 2026-12-29): header `{"alg":"HS512"}` only, `aud` as a one-item array. Either backend accepts the other's tokens.
 - **JWT**: HS512 only, same claims as Java `JwtService`. Use `APP_JWT_SECRET` (min 64 bytes), `APP_JWT_EXPIRATION_MS` (default 1800000), `leeway = 0`, `validate_nbf = true` (off by default; Java refuses a future `nbf`); require `exp`, `sub`, `iss`, `aud`. Always fail startup if the secret is missing or short, and outside `RUST_ENV=dev` if it's one of the published secrets.
-- **Extractor** (`AuthUser`, `FromRequest`): reads `Authorization: Bearer <token>` (case-sensitive `Bearer`, like Java), validates the JWT, looks up the user (401 if they no longer exist), and yields the user id. Handlers never see the token. Never log the `Authorization` header or request bodies.
+- **Auth check** (`require_auth`, middleware): runs before routing, like Java's security chain, so without a token an unknown path or a wrong method is a 401, not a 404 or 405. Reads `Authorization: Bearer <token>` (case-sensitive `Bearer`, like Java), validates the JWT and looks up the user, on the login route too, as Java does. Only `POST /api/auth/login` passes without a user. Handlers take an `AuthUser` argument for the user id and never see the token. Never log the `Authorization` header or request bodies.
 
 ---
 
@@ -99,7 +101,7 @@ rust-backend/
 - **`createdAt`**: cut the time to microseconds before saving, like Java. Postgres stores no more than that, so otherwise the 201 and later reads differ.
 - **Order of checks**: the id first, then the body, then whether the todo exists. `PUT /api/todos/abc` with a broken body reports the id; a bad title on a missing todo is a 400, not a 404.
 - **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java. Actix already answers 400 for a failed `Path<i64>` (`PathError`), but with a plain-text body, so Rust needs a `PathConfig` error handler for the ProblemDetail (checked in actix-web 4.22.0 source).
-- **Body limit**: 16 KB → 413. `JsonConfig` enforces it now; Java checks size before the token, so Phase 5 adds a size-check middleware outside auth.
+- **Body limit**: 16 KB → 413, checked in middleware before auth, like Java's `BodySizeLimitFilter`, so a big body without a token is a 413. A declared length over the limit is refused at once; a chunked body is read up to the limit and then handed on.
 - **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart. Serde also accepts a JSON array for a struct, so `["milk"]` would create a todo; Java answers 400 "Failed to read request", so Rust has to refuse anything that isn't a JSON object.
 
 ## Errors
