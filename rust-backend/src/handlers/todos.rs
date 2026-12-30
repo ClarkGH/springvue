@@ -90,7 +90,7 @@ async fn todo_methods(req: HttpRequest) -> Result<HttpResponse, AppError> {
     todo!()
 }
 
-fn bad_id(err: PathError, req: &HttpRequest0) -> actix_web::Error {
+fn bad_id(err: PathError, req: &HttpRequest) -> actix_web::Error {
     todo!()
 }
 
