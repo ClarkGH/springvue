@@ -1,20 +1,28 @@
 #![deny(clippy::unwrap_used)]
 
 use actix_web::{
-    error::JsonPayloadError, http::header::CONTENT_TYPE, middleware::DefaultHeaders, web, App,
-    HttpRequest, HttpServer,
+    App, HttpRequest, HttpServer,
+    error::JsonPayloadError,
+    http::header::CONTENT_TYPE,
+    middleware::{DefaultHeaders, from_fn},
+    web,
 };
 
+use auth::jwt::JwtKeys;
+use body_limit::MAX_BODY_BYTES;
 use config::Config;
 use error::AppError;
+use handlers::auth::DummyHash;
 
+mod auth;
+mod body_limit;
 mod config;
 mod db;
 mod error;
+mod handlers;
 mod models;
 
 const BIND: (&str, u16) = ("127.0.0.1", 8081);
-const MAX_BODY_BYTES: usize = 16 * 1024;
 
 fn init_logging() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -176,14 +184,22 @@ async fn main() -> std::io::Result<()> {
     }
 
     let pool = web::Data::new(pool);
+    let jwt = web::Data::new(JwtKeys::new(&config.jwt_secret, config.jwt_lifetime));
+    let dummy_hash = web::Data::new(DummyHash::generate());
 
     log::info!("listening on http://{}:{}", BIND.0, BIND.1);
     HttpServer::new(move || {
         App::new()
             .app_data(config.clone())
             .app_data(pool.clone())
+            .app_data(jwt.clone())
+            .app_data(dummy_hash.clone())
             .app_data(json_config())
+            // The last wrap runs first: headers, then the size check, then auth.
+            .wrap(from_fn(auth::middleware::require_auth))
+            .wrap(from_fn(body_limit::limit_body))
             .wrap(api_headers())
+            .service(handlers::auth::login)
     })
     .bind(BIND)?
     .run()
