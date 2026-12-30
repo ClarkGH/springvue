@@ -20,6 +20,7 @@ mod config;
 mod db;
 mod error;
 mod handlers;
+mod json;
 mod models;
 
 const BIND: (&str, u16) = ("127.0.0.1", 8081);
@@ -201,11 +202,14 @@ async fn main() -> std::io::Result<()> {
             .app_data(jwt.clone())
             .app_data(dummy_hash.clone())
             .app_data(json_config())
+            .app_data(handlers::todos::path_config())
             // The last wrap runs first: headers, then the size check, then auth.
             .wrap(from_fn(auth::middleware::require_auth))
             .wrap(from_fn(body_limit::limit_body))
             .wrap(api_headers())
             .service(handlers::auth::login)
+            .configure(handlers::todos::routes)
+            .default_service(web::to(handlers::not_found))
     })
     .bind(BIND)?
     .run()
