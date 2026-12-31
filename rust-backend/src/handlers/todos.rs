@@ -212,13 +212,11 @@ mod tests {
     use std::time::Duration;
 
     use actix_web::{
-        App,
         body::to_bytes,
         http::{
             Method, StatusCode,
             header::{AUTHORIZATION, CONTENT_TYPE},
         },
-        middleware::from_fn,
         test::{self as web_test, TestRequest},
     };
     use sqlx::PgPool;
@@ -226,6 +224,7 @@ mod tests {
     use super::*;
     use crate::auth::jwt::JwtKeys;
     use crate::db::test_db::TestDb;
+    use crate::handlers::auth::DummyHash;
 
     const SECRET: &str = "springvue-dev-secret-min-256-bits-for-hs256-please-override-in-prod";
     const NOT_FOUND: &str = r#"{"status":404,"title":"Not Found"}"#;
@@ -298,20 +297,11 @@ mod tests {
         let token = |user: &str| keys.issue(user).expect("token issues");
         let (alice, bob, capped) = (token("alice"), token("bob"), token("capped"));
 
-        let app = web_test::init_service(
-            App::new()
-                .app_data(web::Data::new(pool.clone()))
-                .app_data(web::Data::new(JwtKeys::new(
-                    SECRET,
-                    Duration::from_secs(1800),
-                )))
-                .app_data(path_config())
-                .wrap(from_fn(crate::auth::middleware::require_auth))
-                .wrap(from_fn(crate::body_limit::limit_body))
-                .wrap(crate::api_headers())
-                .configure(routes)
-                .default_service(web::to(crate::handlers::not_found)),
-        )
+        let app = web_test::init_service(api_app!(
+            web::Data::new(pool.clone()),
+            web::Data::new(JwtKeys::new(SECRET, Duration::from_secs(1800))),
+            web::Data::new(DummyHash::generate().expect("dummy hash"))
+        ))
         .await;
 
         let emoji_255 = format!(r#"{{"title":"{}"}}"#, "😀".repeat(255));

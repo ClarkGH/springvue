@@ -111,10 +111,8 @@ mod tests {
     use std::time::Duration;
 
     use actix_web::{
-        App,
         body::to_bytes,
         http::{StatusCode, header::CONTENT_TYPE},
-        middleware::from_fn,
         test::{self as web_test, TestRequest},
     };
     use serde_json::{Value, json};
@@ -196,19 +194,11 @@ mod tests {
             .await
             .expect("user inserts");
 
-        let app = web_test::init_service(
-            App::new()
-                .app_data(web::Data::new(pool))
-                .app_data(web::Data::new(JwtKeys::new(
-                    SECRET,
-                    Duration::from_secs(1800),
-                )))
-                .app_data(web::Data::new(DummyHash::generate().expect("dummy hash")))
-                .wrap(from_fn(crate::auth::middleware::require_auth))
-                .wrap(from_fn(crate::body_limit::limit_body))
-                .wrap(crate::api_headers())
-                .service(login),
-        )
+        let app = web_test::init_service(api_app!(
+            web::Data::new(pool),
+            web::Data::new(JwtKeys::new(SECRET, Duration::from_secs(1800))),
+            web::Data::new(DummyHash::generate().expect("dummy hash"))
+        ))
         .await;
 
         let cases: [(&str, String, StatusCode, Option<&str>); 9] = [

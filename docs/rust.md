@@ -36,7 +36,7 @@ rust-backend/
 ├── Cargo.toml
 ├── .env.example
 └── src/
-    ├── main.rs          # Build app, mount routes, run server
+    ├── main.rs          # Startup, and api_app!: the one app wiring main and tests share
     ├── config.rs        # DB URL, JWT secret, etc. from env
     ├── error.rs         # AppError → ProblemDetail responses
     ├── body_limit.rs    # 413 for bodies over 16 KB, before auth
@@ -123,7 +123,7 @@ Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{
 
 URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path in Java. Actix doesn't refuse them (checked with the parity cases on 2026-12-30: they get a 404 or the bad-id 400), so this is on the parity list.
 
-**Wrong Content-Type (415).** Spring echoes the type back in its own format, so Rust rebuilds it (`spring_content_type` in `main.rs`). Rules found by sending Java about 30 types on 2026-12-18:
+**Wrong Content-Type (415).** Spring echoes the type back in its own format, so Rust rebuilds it (`spring_content_type` in `json.rs`). Rules found by sending Java about 30 types on 2026-12-18:
 
 | Request's `Content-Type` | Echoed as |
 |---|---|
@@ -148,6 +148,7 @@ Both kinds of 415 carry `Accept: application/json, application/*+json`. Accepted
 
 - **Run**: `cargo run` from `rust-backend/`. Server binds to port **8081**, so it can run next to Spring on 8080. API only: Rust doesn't serve the Vue app.
 - **With frontend**: Same Postgres DB as Java. For dev, run Vue via `cd frontend && pnpm dev` and point the Vite proxy at `http://localhost:8081`. The proxy keeps everything on one origin, so no CORS is needed; never add a permissive CORS layer.
+- **Tests**: handler tests build the app with `api_app!`, the macro `main` serves, so a missing route setting or a reordered middleware fails a test, not just the parity run.
 - **Lint**: `cargo clippy --all-targets`, with the rules in `Cargo.toml`'s `[lints]` table; format with rustfmt's defaults. `unwrap` is denied because a panic drops the request; tests may use `expect`.
 - **Smoke-test**: Log in, list todos, create/update/delete via the Vue app to validate the API contract and config.
 - **Parity**: once the todo handlers exist, `scripts/parity/run.sh rust`, then diff against Java's results ([benchmarks](benchmarks.md#parity-check)). It also checks each request sends the same statements as Java, `BEGIN` and `COMMIT` included; for example, a create refused at the cap ends with `ROLLBACK`.
