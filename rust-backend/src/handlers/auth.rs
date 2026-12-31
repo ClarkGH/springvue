@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use crate::auth::jwt::JwtKeys;
 use crate::db::users::{self, BCRYPT_COST};
 use crate::error::AppError;
+use crate::json::ApiJson;
 
 // Must match LoginService.MAX_PASSWORD_BYTES and LoginRequest's @Size in the Java backend.
 const MAX_PASSWORD_BYTES: usize = 72;
@@ -45,9 +46,9 @@ pub async fn login(
     pool: web::Data<PgPool>,
     keys: web::Data<JwtKeys>,
     dummy: web::Data<DummyHash>,
-    body: web::Json<LoginRequest>,
+    body: ApiJson<LoginRequest>,
 ) -> Result<web::Json<LoginResponse>, AppError> {
-    let credentials = validate(body.into_inner())?;
+    let credentials = validate(body.0)?;
     let user = users::find_by_username(&pool, &credentials.username).await?;
     let hash = match &user {
         Some(user) => user.password_hash.clone(),
@@ -203,7 +204,6 @@ mod tests {
                     Duration::from_secs(1800),
                 )))
                 .app_data(web::Data::new(DummyHash::generate().expect("dummy hash")))
-                .app_data(crate::json_config())
                 .wrap(from_fn(crate::auth::middleware::require_auth))
                 .wrap(from_fn(crate::body_limit::limit_body))
                 .wrap(crate::api_headers())

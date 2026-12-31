@@ -2,14 +2,12 @@
 
 use actix_web::{
     App, HttpRequest, HttpServer,
-    error::JsonPayloadError,
     http::header::CONTENT_TYPE,
     middleware::{DefaultHeaders, from_fn},
     web,
 };
 
 use auth::jwt::JwtKeys;
-use body_limit::MAX_BODY_BYTES;
 use config::Config;
 use error::AppError;
 use handlers::auth::DummyHash;
@@ -85,23 +83,6 @@ fn api_headers() -> DefaultHeaders {
         .add(("Pragma", "no-cache"))
         .add(("Expires", "0"))
         .add(("X-Frame-Options", "DENY"))
-}
-
-fn json_config() -> web::JsonConfig {
-    web::JsonConfig::default()
-        .limit(MAX_BODY_BYTES)
-        .error_handler(json_error)
-}
-
-fn json_error(err: JsonPayloadError, req: &HttpRequest) -> actix_web::Error {
-    match err {
-        JsonPayloadError::OverflowKnownLength { .. } | JsonPayloadError::Overflow { .. } => {
-            AppError::TooLarge
-        }
-        JsonPayloadError::ContentType => unsupported_media_type(req),
-        _ => AppError::Unreadable,
-    }
-    .into()
 }
 
 fn unsupported_media_type(req: &HttpRequest) -> AppError {
@@ -201,7 +182,6 @@ async fn main() -> std::io::Result<()> {
             .app_data(pool.clone())
             .app_data(jwt.clone())
             .app_data(dummy_hash.clone())
-            .app_data(json_config())
             .app_data(handlers::todos::path_config())
             // The last wrap runs first: headers, then the size check, then auth.
             .wrap(from_fn(auth::middleware::require_auth))
@@ -292,7 +272,7 @@ mod tests {
         String::from_utf8(bytes.to_vec()).expect("body is UTF-8")
     }
 
-    async fn echo(_: web::Json<serde_json::Value>) -> &'static str {
+    async fn echo(_: json::ApiJson<serde_json::Value>) -> &'static str {
         "ok"
     }
 
@@ -300,7 +280,7 @@ mod tests {
         () => {
             web_test::init_service(
                 App::new()
-                    .app_data(json_config())
+                    .wrap(from_fn(body_limit::limit_body))
                     .wrap(api_headers())
                     .route("/echo", web::post().to(echo)),
             )
@@ -311,7 +291,7 @@ mod tests {
     #[actix_web::test]
     async fn json_errors_match_java() {
         let app = app!();
-        let big = format!(r#"{{"title":"{}"}}"#, "a".repeat(MAX_BODY_BYTES));
+        let big = format!(r#"{{"title":"{}"}}"#, "a".repeat(body_limit::MAX_BODY_BYTES));
         let cases = [
             (
                 "application/json",

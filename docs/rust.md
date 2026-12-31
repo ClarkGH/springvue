@@ -40,6 +40,7 @@ rust-backend/
     ├── config.rs        # DB URL, JWT secret, etc. from env
     ├── error.rs         # AppError → ProblemDetail responses
     ├── body_limit.rs    # 413 for bodies over 16 KB, before auth
+    ├── json.rs          # ApiJson: reads request bodies the way Spring does
     ├── auth/
     │   ├── mod.rs
     │   ├── jwt.rs       # Generate / validate JWT
@@ -97,12 +98,13 @@ rust-backend/
   - `GET /api/todos/:id` → 404 if not found or not owner.
   - `PUT /api/todos/:id` → body `{ title?, completed? }`; apply only provided fields; 400 if `title` is given but blank; 404 if not found or not owner.
   - `DELETE /api/todos/:id` → 204; 404 if not found or not owner.
-- **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes). 400 if the title contains a NUL (`'\0'`), which Postgres can't store. Half a surrogate pair (`\ud800`) needs no check here: `serde_json` already refuses it.
-- **`createdAt`**: cut the time to microseconds before saving, like Java. Postgres stores no more than that, so otherwise the 201 and later reads differ.
+- **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes). 400 if the title contains a NUL (`'\0'`), which Postgres can't store. Half a surrogate pair (`\ud800`) is a 400 "Invalid request content.", like Java: serde can't read it, so `ApiJson` turns that one parse error into the validation answer.
+- **`createdAt`**: printed like Java's `Instant`: UTC with a `Z`, and the fraction in groups of three digits, or none (`05Z`, `05.120Z`, `05.123456Z`). The time comes from Postgres's `now()`, so it's already cut to microseconds.
 - **Order of checks**: the id first, then the body, then whether the todo exists. `PUT /api/todos/abc` with a broken body reports the id; a bad title on a missing todo is a 400, not a 404.
 - **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java. Actix already answers 400 for a failed `Path<i64>` (`PathError`), but with a plain-text body, so Rust needs a `PathConfig` error handler for the ProblemDetail (checked in actix-web 4.22.0 source).
 - **Body limit**: 16 KB → 413, checked in middleware before auth, like Java's `BodySizeLimitFilter`, so a big body without a token is a 413. A declared length over the limit is refused at once; a chunked body is read up to the limit and then handed on.
-- **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart. Serde also accepts a JSON array for a struct, so `["milk"]` would create a todo; Java answers 400 "Failed to read request", so Rust has to refuse anything that isn't a JSON object.
+- **Methods**: a wrong method on a todo path is a 405 with `Allow` (`GET, POST` on the list, `DELETE, GET, PUT` on one todo). `HEAD` is a 200 wherever `GET` is, like Java. `OPTIONS` is still a 405 where Java answers 200; on the parity list.
+- **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart. Every body goes through `ApiJson` (`json.rs`), which matches Jackson: anything but a JSON object (an array, `null`, a string) is "Failed to read request", and with a duplicate key the last one wins (serde's derive would refuse it).
 
 ## Errors
 
@@ -119,7 +121,7 @@ Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{
 | `X-Frame-Options` | `DENY` |
 | `X-XSS-Protection` | `0` |
 
-URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path. Actix probably doesn't do this out of the box, so it goes on the parity list.
+URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path in Java. Actix doesn't refuse them (checked with the parity cases on 2026-12-30: they get a 404 or the bad-id 400), so this is on the parity list.
 
 **Wrong Content-Type (415).** Spring echoes the type back in its own format, so Rust rebuilds it (`spring_content_type` in `main.rs`). Rules found by sending Java about 30 types on 2026-12-18:
 
@@ -130,7 +132,7 @@ URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the pa
 | `text/plain; Charset=Latin1; q=1` | `text/plain;Charset=Latin1;q=1`: parameters keep their case and order, spaces dropped |
 | `garbage`, `text/`, `a/b/c`, a space in the type, a parameter without `=` or value, an unclosed quote, non-ASCII | not echoed: `"detail":"Could not parse Content-Type."` |
 
-Both kinds of 415 carry `Accept: application/json, application/*+json`. Accepted as JSON: `application/json` and `application/*+json`, any parameters. Actix also accepts `text/json` and `text/foo+json`, which Spring rejects: a known difference until a custom extractor closes it.
+Both kinds of 415 carry `Accept: application/json, application/*+json`. Accepted as JSON: `application/json` and `application/*+json`, any parameters. `ApiJson` uses the same rule, so `text/json` is a 415 on both.
 
 ---
 
