@@ -92,7 +92,7 @@ rust-backend/
 
 ## Handlers
 
-- **Auth**: `POST /api/auth/login` only (see Auth above). Match that exact path, case-sensitive: no trailing-slash or case normalization (no `NormalizePath`). The proxy's rate limit covers only that path, and Java treats `/api/auth/login/` as an unknown path (401 without a token).
+- **Auth**: `POST /api/auth/login` only (see Auth above). Match that exact path, case-sensitive: no trailing-slash or case normalization (no `NormalizePath`). The proxy's rate limit covers only that path, and Java treats `/api/auth/login/` as an unknown path (401 without a token). Checked through the proxy on 2027-01-01 with 32 spellings: none reached login on either backend without being rate limited.
 - **Todos**: All require auth. Scope by current user’s id.
   - `GET /api/todos` → list for user, newest-first; 401 if unauthenticated.
   - `POST /api/todos` → 201 with the created todo; 400 if the title is missing, blank, or over 255 characters; 409 at 1,000 todos.

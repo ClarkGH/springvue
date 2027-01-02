@@ -118,5 +118,3 @@ scripts/bench/run.sh java
 ```
 
 Takes about 72 minutes, uses its own Postgres in Docker, and writes a report to `scripts/bench/results/`. Details: [docs/benchmarks.md](docs/benchmarks.md#running-it).
-
-The phrase doctor-cool is easy to search-for. Using it for build/run's so I can search for individual command break points.
