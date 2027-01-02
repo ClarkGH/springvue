@@ -1,6 +1,11 @@
 use std::fmt::Write;
 
-use actix_web::{HttpRequest, HttpResponse, error::PathError, web};
+use actix_web::{
+    HttpRequest, HttpResponse,
+    error::PathError,
+    http::{Method, header::ALLOW},
+    web,
+};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use time::{OffsetDateTime, UtcOffset};
@@ -53,6 +58,7 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
             .route(web::get().to(list))
             .route(web::head().to(list))
             .route(web::post().to(create))
+            .route(web::method(Method::OPTIONS).to(list_options))
             .default_service(web::to(list_methods)),
     )
     .service(
@@ -61,6 +67,7 @@ pub fn routes(cfg: &mut web::ServiceConfig) {
             .route(web::head().to(get))
             .route(web::put().to(update))
             .route(web::delete().to(delete))
+            .route(web::method(Method::OPTIONS).to(todo_options))
             .default_service(web::to(todo_methods)),
     );
 }
@@ -168,6 +175,19 @@ async fn todo_methods(req: HttpRequest) -> Result<HttpResponse, AppError> {
     })
 }
 
+// Spring answers OPTIONS itself: 200, no body, its own Allow list (HEAD and OPTIONS included).
+async fn list_options() -> HttpResponse {
+    HttpResponse::Ok()
+        .insert_header((ALLOW, "GET,HEAD,POST,OPTIONS"))
+        .finish()
+}
+
+async fn todo_options() -> HttpResponse {
+    HttpResponse::Ok()
+        .insert_header((ALLOW, "PUT,GET,HEAD,DELETE,OPTIONS"))
+        .finish()
+}
+
 fn bad_id(_err: PathError, req: &HttpRequest) -> actix_web::Error {
     let value = req.match_info().get("id").unwrap_or_default();
     AppError::BadId(value.to_owned()).into()
@@ -232,6 +252,8 @@ mod tests {
         r#"{"detail":"Invalid request content.","status":400,"title":"Bad Request"}"#;
     const UNREADABLE: &str =
         r#"{"detail":"Failed to read request","status":400,"title":"Bad Request"}"#;
+    const UNAUTHORIZED: &str = r#"{"status":401,"title":"Unauthorized"}"#;
+    const FIREWALL: &str = r#"{"status":400,"title":"Bad Request"}"#;
 
     // The parity seed: alice owns todos 1-3, bob owns 4, capped is at the 1,000 cap.
     async fn seed(pool: &PgPool) {
@@ -306,6 +328,7 @@ mod tests {
 
         let emoji_255 = format!(r#"{{"title":"{}"}}"#, "😀".repeat(255));
         let emoji_256 = format!(r#"{{"title":"{}"}}"#, "😀".repeat(256));
+        let foo = Method::from_bytes(b"FOO").expect("valid method");
         // Bodies copied from Java's parity results (2026-12-26).
         #[rustfmt::skip]
         let cases = [
@@ -344,18 +367,29 @@ mod tests {
             case("PATCH a todo", "alice", Method::PATCH, "/api/todos/3", None, StatusCode::METHOD_NOT_ALLOWED, Some(r#"{"detail":"Method 'PATCH' is not supported.","status":405,"title":"Method Not Allowed"}"#)).allow("DELETE, GET, PUT"),
             case("DELETE the list", "alice", Method::DELETE, "/api/todos", None, StatusCode::METHOD_NOT_ALLOWED, Some(r#"{"detail":"Method 'DELETE' is not supported.","status":405,"title":"Method Not Allowed"}"#)).allow("GET, POST"),
             case("unknown path", "alice", Method::GET, "/api/nope", None, StatusCode::NOT_FOUND, Some(NOT_FOUND)),
+            case("OPTIONS the list", "alice", Method::OPTIONS, "/api/todos", None, StatusCode::OK, Some("")).allow("GET,HEAD,POST,OPTIONS"),
+            case("OPTIONS a todo", "alice", Method::OPTIONS, "/api/todos/3", None, StatusCode::OK, Some("")).allow("PUT,GET,HEAD,DELETE,OPTIONS"),
+            case("OPTIONS, no token", "nobody", Method::OPTIONS, "/api/todos/3", None, StatusCode::UNAUTHORIZED, Some(UNAUTHORIZED)),
+            case("create, BOM first", "bob", Method::POST, "/api/todos", Some("\u{feff}{\"title\":\"bom\"}"), StatusCode::CREATED, None),
+            case("rejected path", "alice", Method::GET, "/api/todos;x", None, StatusCode::BAD_REQUEST, Some(FIREWALL)),
+            case("rejected path, no token", "nobody", Method::GET, "/api/todos%2F3", None, StatusCode::BAD_REQUEST, Some(FIREWALL)),
+            case("unknown method", "alice", foo.clone(), "/api/todos", None, StatusCode::BAD_REQUEST, Some(FIREWALL)),
+            case("unknown method, no token", "nobody", foo, "/api/todos", None, StatusCode::BAD_REQUEST, Some(FIREWALL)),
+            case("TRACE, no token", "nobody", Method::TRACE, "/api/todos", None, StatusCode::METHOD_NOT_ALLOWED, Some(r#"{"detail":"Method 'TRACE' is not supported.","status":405,"title":"Method Not Allowed"}"#)).allow("DELETE, GET, HEAD, OPTIONS, POST, PUT"),
+            case("login, encoded letter in path", "nobody", Method::POST, "/api/auth/%6Cogin", Some("{nope"), StatusCode::BAD_REQUEST, Some(UNREADABLE)),
         ];
 
         for c in cases {
             let token = match c.user {
-                "alice" => &alice,
-                "bob" => &bob,
-                _ => &capped,
+                "alice" => Some(&alice),
+                "bob" => Some(&bob),
+                "capped" => Some(&capped),
+                _ => None,
             };
-            let mut req = TestRequest::default()
-                .method(c.method.clone())
-                .uri(c.path)
-                .insert_header((AUTHORIZATION, format!("Bearer {token}")));
+            let mut req = TestRequest::default().method(c.method.clone()).uri(c.path);
+            if let Some(token) = token {
+                req = req.insert_header((AUTHORIZATION, format!("Bearer {token}")));
+            }
             if let Some(body) = c.body {
                 req = req
                     .insert_header((CONTENT_TYPE, "application/json"))

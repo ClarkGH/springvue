@@ -51,9 +51,10 @@ pub async fn require_auth(
         .map(ServiceResponse::map_into_boxed_body)
 }
 
-/// Only `POST /api/auth/login`, exact path and case, is open without a token.
+/// Only `POST /api/auth/login`, exact path and case, is open without a token. The path is the
+/// router's decoded one, so `/api/auth/%6Cogin` counts, as it does in Java.
 fn is_public(req: &ServiceRequest) -> bool {
-    req.method() == Method::POST && req.path() == "/api/auth/login"
+    req.method() == Method::POST && req.match_info().as_str() == "/api/auth/login"
 }
 
 /// The token after `Bearer ` (case-sensitive, like Java). Never log it: it works until it expires.

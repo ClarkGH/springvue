@@ -40,6 +40,7 @@ rust-backend/
     ├── config.rs        # DB URL, JWT secret, etc. from env
     ├── error.rs         # AppError → ProblemDetail responses
     ├── body_limit.rs    # 413 for bodies over 16 KB, before auth
+    ├── firewall.rs      # 400 for the paths and methods Spring Security's firewall refuses
     ├── json.rs          # ApiJson: reads request bodies the way Spring does
     ├── auth/
     │   ├── mod.rs
@@ -101,10 +102,10 @@ rust-backend/
 - **Titles**: trim with `str::trim()` (Unicode whitespace, same as Java's `UnicodeText`), then count `chars()` (code points), not `len()` (bytes). 400 if the title contains a NUL (`'\0'`), which Postgres can't store. Half a surrogate pair (`\ud800`) is a 400 "Invalid request content.", like Java: serde can't read it, so `ApiJson` turns that one parse error into the validation answer.
 - **`createdAt`**: printed like Java's `Instant`: UTC with a `Z`, and the fraction in groups of three digits, or none (`05Z`, `05.120Z`, `05.123456Z`). The time comes from Postgres's `now()`, so it's already cut to microseconds.
 - **Order of checks**: the id first, then the body, then whether the todo exists. `PUT /api/todos/abc` with a broken body reports the id; a bad title on a missing todo is a 400, not a 404.
-- **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java. Actix already answers 400 for a failed `Path<i64>` (`PathError`), but with a plain-text body, so Rust needs a `PathConfig` error handler for the ProblemDetail (checked in actix-web 4.22.0 source).
+- **Bad ids**: a non-numeric or overflowing `{id}` is a 400 with `"detail":"Failed to convert 'id' with value: '<value>'"`, like Java. Actix already answers 400 for a failed `Path<i64>` (`PathError`), but with a plain-text body, so Rust needs a `PathConfig` error handler for the ProblemDetail (checked in actix-web 4.22.0 source). Java reads ids more loosely (spaces anywhere, hex like `0x3`, digits like `３`); Rust takes plain decimal only, an accepted difference.
 - **Body limit**: 16 KB → 413, checked in middleware before auth, like Java's `BodySizeLimitFilter`, so a big body without a token is a 413. A declared length over the limit is refused at once; a chunked body is read up to the limit and then handed on.
-- **Methods**: a wrong method on a todo path is a 405 with `Allow` (`GET, POST` on the list, `DELETE, GET, PUT` on one todo). `HEAD` is a 200 wherever `GET` is, like Java. `OPTIONS` is still a 405 where Java answers 200; on the parity list.
-- **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart. Every body goes through `ApiJson` (`json.rs`), which matches Jackson: anything but a JSON object (an array, `null`, a string) is "Failed to read request", and with a duplicate key the last one wins (serde's derive would refuse it).
+- **Methods**: a wrong method on a todo path is a 405 with `Allow` (`GET, POST` on the list, `DELETE, GET, PUT` on one todo). `HEAD` is a 200 wherever `GET` is, like Java. `OPTIONS` is a 200 with no body and Spring's own `Allow`, which adds `HEAD` and `OPTIONS` (`GET,HEAD,POST,OPTIONS` on the list). A method Spring doesn't know, like `FOO`, is the firewall's 400. `TRACE` is a 405 before auth, because Tomcat refuses it before Spring sees it.
+- **Unreadable bodies**: A body serde can't parse, wrong types included, is a 400 with `"detail":"Failed to read request"`. Bean Validation failures say "Invalid request content." Rust has to tell the two apart. Every body goes through `ApiJson` (`json.rs`), which matches Jackson: anything but a JSON object (an array, `null`, a string) is "Failed to read request", and with a duplicate key the last one wins (serde's derive would refuse it). A UTF-8 byte order mark before the JSON is skipped, like Jackson.
 
 ## Errors
 
@@ -121,7 +122,7 @@ Errors are ProblemDetail bodies with exactly Java's keys, key order and text (`{
 | `X-Frame-Options` | `DENY` |
 | `X-XSS-Protection` | `0` |
 
-URLs with `..`, `;`, `//`, `%2F` or `%5C` get a 400 ProblemDetail without the path in Java. Actix doesn't refuse them (checked with the parity cases on 2026-12-30: they get a 404 or the bad-id 400), so this is on the parity list.
+**Firewall.** Java's Spring Security refuses odd URLs and unknown methods with `{"status":400,"title":"Bad Request"}`. Actix doesn't, so `firewall.rs` copies those rules, read from Spring Security 7.2.1: `;`, `//`, `\`, encoded `/`, `\`, `%` or `.`, `.` and `..` segments, control characters and non-ASCII. It runs after the size check and before auth, like Java, so a refused path never looks the user up. Auth compares the decoded path, so `/api/auth/%6Cogin` logs in on both.
 
 **Wrong Content-Type (415).** Spring echoes the type back in its own format, so Rust rebuilds it (`spring_content_type` in `json.rs`). Rules found by sending Java about 30 types on 2026-12-18:
 

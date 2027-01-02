@@ -47,6 +47,8 @@ fn check_content_type(req: &HttpRequest) -> Result<(), AppError> {
 
 // Only JSON object (similar to Jackson reading records)
 fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, AppError> {
+    // Jackson skips a UTF-8 byte order mark; serde refuses it.
+    let body = body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(body);
     let starts_as_object = body
         .iter()
         .find(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'))

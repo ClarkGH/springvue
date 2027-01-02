@@ -15,8 +15,9 @@ macro_rules! api_app {
             .app_data($jwt)
             .app_data($dummy_hash)
             .app_data(crate::handlers::todos::path_config())
-            // The last wrap runs first: headers, then the size check, then auth.
+            // The last wrap runs first: headers, the size check, the firewall, then auth.
             .wrap(actix_web::middleware::from_fn(crate::auth::middleware::require_auth))
+            .wrap(actix_web::middleware::from_fn(crate::firewall::reject_paths))
             .wrap(actix_web::middleware::from_fn(crate::body_limit::limit_body))
             .wrap(crate::api_headers())
             .service(crate::handlers::auth::login)
@@ -33,6 +34,7 @@ mod error;
 mod handlers;
 mod json;
 mod models;
+mod firewall;
 
 const BIND: (&str, u16) = ("127.0.0.1", 8081);
 

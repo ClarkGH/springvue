@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Parity check against one backend: a fresh Postgres that logs every statement, Flyway's schema, the parity
 # seed, then every case in parity.py. Writes scripts/parity/results/<backend>.json.
-# Usage: scripts/parity/run.sh java     Then: python3 scripts/parity/parity.py diff \
+# Usage: scripts/parity/run.sh java|rust     Then: python3 scripts/parity/parity.py diff \
 #            scripts/parity/results/java.json scripts/parity/results/rust.json scripts/parity/accepted.json
 set -euo pipefail
 
@@ -15,8 +15,8 @@ DB_URL="jdbc:postgresql://127.0.0.1:$DB_PORT/springvue"
 BACKEND="${1:-}"
 case "$BACKEND" in
     java) PORT=8080 ;;
-    rust) echo "The Rust backend isn't built yet (Phases 4–6)." >&2; exit 1 ;;
-    *) echo "Usage: $0 java" >&2; exit 1 ;;
+    rust) PORT=8081 ;;
+    *) echo "Usage: $0 java|rust" >&2; exit 1 ;;
 esac
 
 for port in "$PORT" "$DB_PORT"; do
@@ -36,8 +36,12 @@ trap cleanup EXIT
 mkdir -p "$PARITY/results"
 LOG="$PARITY/results/$BACKEND-backend.log"
 
-echo "Building the backend jar..."
-(cd "$ROOT/backend" && ./mvnw -q package -DskipTests)
+echo "Building $BACKEND..."
+if [[ "$BACKEND" == java ]]; then
+    (cd "$ROOT/backend" && ./mvnw -q package -DskipTests)
+else
+    (cd "$ROOT/rust-backend" && cargo build -q --release)
+fi
 
 echo "Starting a fresh $DB_IMAGE on 127.0.0.1:$DB_PORT..."
 docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
@@ -63,8 +67,15 @@ fi
 docker exec -i "$DB_CONTAINER" psql -q -U springvue_owner -d springvue < "$PARITY/seed.sql"
 
 echo "Starting $BACKEND..."
-java -jar "$ROOT/backend/target/backend-0.0.1-SNAPSHOT.jar" --spring.profiles.active=dev \
-    --spring.datasource.url="$DB_URL" > "$LOG" 2>&1 &
+if [[ "$BACKEND" == java ]]; then
+    java -jar "$ROOT/backend/target/backend-0.0.1-SNAPSHOT.jar" --spring.profiles.active=dev \
+        --spring.datasource.url="$DB_URL" > "$LOG" 2>&1 &
+else
+    # The same dev secret as Java's dev profile, so tokens match; RUST_ENV=dev allows it.
+    RUST_ENV=dev DATABASE_URL="postgres://springvue_app:springvue_app@127.0.0.1:$DB_PORT/springvue" \
+        APP_JWT_SECRET=springvue-dev-secret-min-256-bits-for-hs256-please-override-in-prod \
+        "$ROOT/rust-backend/target/release/rust-backend" > "$LOG" 2>&1 &
+fi
 BACKEND_PID=$!
 for _ in $(seq 1 60); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/api/todos" && break

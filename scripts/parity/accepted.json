@@ -5,16 +5,6 @@
     "reason": "Java's detail (\"No static resource api/nope.\") names Spring's static file handler, which Rust doesn't have. docs/decisions.md#rust-backend."
   },
   {
-    "case": "login, text/json",
-    "field": "status",
-    "reason": "Actix accepts any */json type and Spring refuses text/json, until a custom extractor closes it. docs/decisions.md#rust-backend."
-  },
-  {
-    "case": "login, text/json",
-    "field": "body",
-    "reason": "Same as its status."
-  },
-  {
     "case": "login, upper case path",
     "field": "status",
     "reason": "Java's 403 comes from its page chain, which only exists because Java serves the Vue app; Rust serves the API only. docs/decisions.md#project-decisions."
@@ -26,6 +16,326 @@
   },
   {
     "case": "login, upper case path",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "create, Latin-1 with its charset",
+    "field": "status",
+    "reason": "Spring decodes a body in its declared charset; Rust reads UTF-8 only. fetch always sends UTF-8. ADR-1 #7, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "create, Latin-1 with its charset",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "create, Latin-1 with its charset",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "create, Latin-1 with its charset",
+    "field": "sql",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "body",
+    "reason": "Tomcat refuses this before Spring with its own HTML page; Rust sends the usual 400 ProblemDetail. Same status. docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "headers.content-type",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "headers.cache-control",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "headers.expires",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "headers.pragma",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "headers.x-content-type-options",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "headers.x-frame-options",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%00",
+    "field": "headers.x-xss-protection",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "body",
+    "reason": "Tomcat refuses this before Spring with its own HTML page; Rust sends the usual 400 ProblemDetail. Same status. docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "headers.content-type",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "headers.cache-control",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "headers.expires",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "headers.pragma",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "headers.x-content-type-options",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "headers.x-frame-options",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "rejected path /api/todos/%zz",
+    "field": "headers.x-xss-protection",
+    "reason": "Same as its body: Tomcat's page has none of Spring Security's headers."
+  },
+  {
+    "case": "get, id hex",
+    "field": "status",
+    "reason": "Spring reads ids loosely (whitespace anywhere, hex, any Unicode digit); Rust's Path<i64> takes plain decimal only. The frontend sends ids from JSON numbers. ADR-1 #12, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "get, id hex",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id hex",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id hex",
+    "field": "sql",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id hash hex",
+    "field": "status",
+    "reason": "Spring reads ids loosely (whitespace anywhere, hex, any Unicode digit); Rust's Path<i64> takes plain decimal only. The frontend sends ids from JSON numbers. ADR-1 #12, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "get, id hash hex",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id hash hex",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id hash hex",
+    "field": "sql",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id full-width digit",
+    "field": "status",
+    "reason": "Spring reads ids loosely (whitespace anywhere, hex, any Unicode digit); Rust's Path<i64> takes plain decimal only. The frontend sends ids from JSON numbers. ADR-1 #12, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "get, id full-width digit",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id full-width digit",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id full-width digit",
+    "field": "sql",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id padded",
+    "field": "status",
+    "reason": "Spring reads ids loosely (whitespace anywhere, hex, any Unicode digit); Rust's Path<i64> takes plain decimal only. The frontend sends ids from JSON numbers. ADR-1 #12, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "get, id padded",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id padded",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id padded",
+    "field": "sql",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id negative hex",
+    "field": "status",
+    "reason": "Spring reads ids loosely (whitespace anywhere, hex, any Unicode digit); Rust's Path<i64> takes plain decimal only. The frontend sends ids from JSON numbers. ADR-1 #12, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "get, id negative hex",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id negative hex",
+    "field": "sql",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id space inside",
+    "field": "status",
+    "reason": "Spring reads ids loosely (whitespace anywhere, hex, any Unicode digit); Rust's Path<i64> takes plain decimal only. The frontend sends ids from JSON numbers. ADR-1 #12, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "get, id space inside",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id space inside",
+    "field": "sql",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "get, id only a space",
+    "field": "body",
+    "reason": "Spring reads ids loosely (whitespace anywhere, hex, any Unicode digit); Rust's Path<i64> takes plain decimal only. The frontend sends ids from JSON numbers. ADR-1 #12, docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "body",
+    "reason": "Tomcat refuses TRACE before Spring with Boot's old error body and none of the security headers; Rust sends its usual 405. Same status and Allow. docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "headers.cache-control",
+    "reason": "Same as its body."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "headers.content-type",
+    "reason": "Same as its body."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "headers.expires",
+    "reason": "Same as its body."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "headers.pragma",
+    "reason": "Same as its body."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "headers.x-content-type-options",
+    "reason": "Same as its body."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "headers.x-frame-options",
+    "reason": "Same as its body."
+  },
+  {
+    "case": "TRACE, no token",
+    "field": "headers.x-xss-protection",
+    "reason": "Same as its body."
+  },
+  {
+    "case": "CONNECT",
+    "field": "status",
+    "reason": "Tomcat doesn't implement CONNECT and answers 501 with its own HTML page; Rust's firewall gives the 400 it gives any unknown method. No browser sends CONNECT to a path. docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "CONNECT",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "CONNECT",
+    "field": "headers.cache-control",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "CONNECT",
+    "field": "headers.content-type",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "CONNECT",
+    "field": "headers.expires",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "CONNECT",
+    "field": "headers.pragma",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "CONNECT",
+    "field": "headers.x-content-type-options",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "CONNECT",
+    "field": "headers.x-frame-options",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "CONNECT",
+    "field": "headers.x-xss-protection",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "OPTIONS login",
+    "field": "status",
+    "reason": "Spring answers OPTIONS on the login route; Rust's login is a POST-only route, so OPTIONS with a token is a 404. Without a token both are 401, and the same-origin frontend never sends a preflight. docs/decisions.md#rust-backend."
+  },
+  {
+    "case": "OPTIONS login",
+    "field": "body",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "OPTIONS login",
+    "field": "headers.allow",
+    "reason": "Same as its status."
+  },
+  {
+    "case": "OPTIONS login",
     "field": "headers.content-type",
     "reason": "Same as its status."
   }

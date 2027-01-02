@@ -319,6 +319,41 @@ def run_cases(r):
         r.case(f"rejected path {path}", "GET", path, expect=400)
     r.case("dot segments", "GET", "/api/todos/../todos/3")
 
+    # ADR-1 (Phase 7): the rest of Spring Security's firewall, which runs after the size check and
+    # before the token check, plus OPTIONS, HEAD, the BOM and how Spring reads an id.
+    for path in ["/api/todos%3Bx", "/api/todos/%253", "/api/todos/%2e", "/api/todos/./3", "/api/todos/3/.",
+                 "/api/todos/%0a", "/api/todos/%E2%80%A8", "/api/%2e%2e/api/todos"]:
+        r.case(f"rejected path {path}", "GET", path, expect=400)
+    # Tomcat refuses these before Spring, with its own HTML page.
+    for path in ["/api/todos/%00", "/api/todos/%zz"]:
+        r.case(f"rejected path {path}", "GET", path, expect=400)
+    r.case("rejected path, no token", "GET", "/api/todos;x=1", as_user=None, expect=400)
+    r.case("rejected path, body too big", "POST", "/api/todos;x=1", '{"title":"' + big_title + 'a"}', JSON,
+           as_user=None, expect=413)
+    r.case("unknown method", "FOO", "/api/todos", expect=400)
+    r.case("unknown method, no token", "FOO", "/api/todos", as_user=None, expect=400)
+    r.case("TRACE, no token", "TRACE", "/api/todos", as_user=None, expect=405)
+    r.case("CONNECT", "CONNECT", "/api/todos")
+    r.case("OPTIONS login", "OPTIONS", "/api/auth/login")
+    r.case("login, encoded letter in path", "POST", "/api/auth/%6Cogin",
+           '{"username":"alice","password":"bench-password"}', JSON, as_user=None, expect=200)
+    r.case("login, encoded slash in path", "POST", "/api/auth/login%2F",
+           '{"username":"alice","password":"bench-password"}', JSON, as_user=None, expect=400)
+    r.case("OPTIONS the list", "OPTIONS", "/api/todos", expect=200)
+    r.case("OPTIONS a todo", "OPTIONS", "/api/todos/3", expect=200)
+    r.case("OPTIONS, no token", "OPTIONS", "/api/todos/3", as_user=None, expect=401)
+    r.case("head a todo", "HEAD", "/api/todos/3", expect=200)
+    create("create, BOM first", b'\xef\xbb\xbf{"title":"bom"}', 201)
+    create("create, half emoji in an ignored field", r'{"title":"ignored","x":"\ud800"}', 201)
+    create("create, Latin-1 with its charset", '{"title":"caf\u00e9"}'.encode("latin-1"), None,
+           headers={"Content-Type": "application/json;charset=ISO-8859-1"})
+    # Spring strips whitespace anywhere in an id and reads hex and any Unicode digit (NumberUtils).
+    for label, raw_id, expect in [("hex", "0x3", 200), ("hash hex", "%233", 200), ("negative hex", "-0x3", 404),
+                                  ("padded", "%203%09", 200), ("space inside", "3%200", 404),
+                                  ("full-width digit", "%EF%BC%93", 200), ("only a space", "%20", 400),
+                                  ("non-breaking space", "%C2%A03", 400)]:
+        r.case(f"get, id {label}", "GET", f"/api/todos/{raw_id}", expect=expect)
+
 
 def run(base_url, out, db=None):
     runner = Runner(base_url, db)
